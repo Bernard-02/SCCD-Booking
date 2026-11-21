@@ -22,6 +22,7 @@ import Collapse from '../common/Collapse'
 import { calcBundles, type Bundle } from '../../utils/bundleUtils'
 import { isSophomoreOrAbove } from '../../utils/gradeUtils'
 import { daysLabel } from '../../utils/timeUtils'
+import { useIsMobile } from '../../hooks/useIsMobile'
 
 interface CartListProps {
   cart: CartItem[]
@@ -39,6 +40,41 @@ interface CartListProps {
   /** 空間（格子／教室）這個時段已被別人的訂單借走（spaceService.useCartTakenSpaces） */
   isTaken?: (item: CartItem) => boolean
 }
+
+// 手機的 − ＋：有框才好按（桌機只有字）
+const STEP_BOX = 'max-md:relative max-md:w-9 max-md:h-9 max-md:rounded-lg max-md:border max-md:border-white max-md:after:absolute max-md:after:-inset-1'
+
+/**
+ * 品項列的外框。桌機：✕ 在列的最右邊。手機（swipe）：列上不放 ✕，往左滑露出刪除鈕（2026-11-20 Bernard 定）——
+ * 原生橫向捲動＋scroll-snap，不寫手勢：滑到一半放手會自己彈回或彈開；鍵盤 Tab 到刪除鈕時瀏覽器會自己捲過去。
+ * 淡出（fading）放外層、缺貨變淡放內層（className），兩個 opacity 才不會互相蓋掉
+ */
+const ItemRow: React.FC<{
+  className: string // 這一列的 grid 欄位
+  swipe: boolean
+  fading: boolean   // 刪除中
+  onRemove: () => void
+  removeLabel: string
+  children: React.ReactNode
+}> = ({ className, swipe, fading, onRemove, removeLabel, children }) => (
+  <div className={`border-b border-gray-mid transition-opacity duration-300 ${fading ? 'opacity-0' : 'opacity-100'} ${swipe ? 'flex overflow-x-auto overflow-y-hidden overscroll-x-contain snap-x snap-mandatory' : ''}`}>
+    <div className={`grid gap-6 max-md:gap-x-3 max-md:gap-y-1 py-3 items-center ${swipe ? 'w-full shrink-0 snap-start' : ''} ${className}`}>
+      {children}
+      <button onClick={onRemove} title={removeLabel} aria-label={removeLabel} className={`font-english text-sm text-white max-md:hidden ${TAP} ${BTN}`}>
+        ✕
+      </button>
+    </div>
+    {swipe && (
+      <button
+        onClick={onRemove}
+        aria-label={removeLabel}
+        className="shrink-0 snap-end self-center ml-3 w-16 h-16 rounded-lg bg-error text-black flex items-center justify-center cursor-pointer"
+      >
+        <span className="material-symbols-outlined">delete</span>
+      </button>
+    )}
+  </div>
+)
 
 // 空間列：被別人先借走的標示（同設備的「缺貨」）
 const TakenNote: React.FC<{ children: React.ReactNode }> = ({ children }) => (
@@ -58,8 +94,11 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
   // 加入購物車時存的是當下的圖片網址；顯示一律用後台最新的（含已下架／關閉的）
   const images = useItemImages()
   const { ConfirmDialog } = useConfirmDialog()
+  // 手機（md 以下）每張單的排法不同（2026-11-20 Bernard 定）：日期那一行＝日期（點了照這個日期去加東西）＋借用資訊鈕＋展開鈕，
+  // 下一行＝標籤＋這張單的押金；品項是圖片、名稱／押金上下排、名稱右邊 − 數量 ＋（有框）
+  const mobile = useIsMobile()
 
-  // 只展開第一個日期組
+  // 點過展開鈕的組。桌機預設收著、初次載入自動展開第一組；手機預設全部展開（東西多再自己收），所以手機上這裡記的是「收起來的」
   const [expandedEquipment, setExpandedEquipment] = useState<Set<string>>(new Set())
   const [expandedSpace, setExpandedSpace] = useState<Set<string>>(new Set())
   const [initialized, setInitialized] = useState(false)
@@ -96,9 +135,9 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
   // 按日期和類別分組（空間優先、日期較早優先）
   const dateGroups = useDateGroups(cart)
 
-  // 初次載入時自動展開第一組
+  // 初次載入時自動展開第一組（手機本來就全部展開）
   useEffect(() => {
-    if (initialized || dateGroups.length === 0) return
+    if (mobile || initialized || dateGroups.length === 0) return
     const first = dateGroups[0]
     const firstKey = `${first.category}_${first.startDate}_${first.endDate}`
     if (first.category === 'equipment') {
@@ -107,7 +146,7 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
       setExpandedSpace(new Set([firstKey]))
     }
     setInitialized(true)
-  }, [dateGroups, initialized])
+  }, [dateGroups, initialized, mobile])
 
   // 切換 Equipment 展開狀態
   const toggleEquipment = (key: string) => {
@@ -252,9 +291,8 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
       {dateGroups.map((group) => {
         const groupKey = `${group.category}_${group.startDate}_${group.endDate}`
         const dateKey = `${group.startDate}_${group.endDate}`
-        const isExpanded = group.category === 'equipment'
-          ? expandedEquipment.has(groupKey)
-          : expandedSpace.has(groupKey)
+        const flipped = (group.category === 'equipment' ? expandedEquipment : expandedSpace).has(groupKey)
+        const isExpanded = mobile ? !flipped : flipped
 
         // 檢查該時段是否過期
         const isExpired = expiredDateKeys.includes(dateKey)
@@ -309,23 +347,53 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
         }
 
         const isSelected = selectedGroups.has(groupKey)
+        const toggleSelect = () => {
+          const newSelected = new Set(selectedGroups)
+          if (isSelected) {
+            newSelected.delete(groupKey)
+          } else {
+            newSelected.add(groupKey)
+          }
+          setSelectedGroups(newSelected)
+        }
+        const tone =isExpired ? 'text-gray-mid' : 'text-white'
+        const dateText = <>{formatDate(group.startDate)} - {formatDate(group.endDate)} ({getTotalItemCount()})</>
+        const depositText = <>NT$ {groupDeposit.toLocaleString()}</>
+        const addMore = () => handleAddMore(group.category, group.startDate, group.endDate, bookingType)
+        const swipe = mobile && !isExpired // 品項列左滑刪除（ItemRow）；過期的單整個鎖住
+
+        // 借用資訊鈕（每張訂單各填，設備／空間分單）：桌機在第二行（icon＋字），手機在日期那一行（只有 icon，點擊範圍撐到 44px）
+        const filled = !!bookingDetails[groupKey]
+        const detailsBtn = (
+          <button
+            onClick={() => {
+              setCurrentEditingGroup(groupKey)
+              setCurrentBookingType(bookingType)
+              setIsDetailsDialogOpen(true)
+            }}
+            disabled={isExpired}
+            aria-label={mobile ? (filled ? t('Booking details (filled)', '借用資訊（已填）') : t('Fill in booking details', '填寫借用資訊')) : undefined}
+            className={`flex items-center justify-center gap-1 rounded-lg ${mobile ? 'relative shrink-0 w-9 h-9 after:absolute after:-inset-1' : 'pl-2 pr-3 py-1'} ${filled ? 'bg-green' : 'bg-yellow'} ${BTN}`}
+          >
+            <span className={`material-symbols-outlined ${isExpired ? 'text-gray-light' : 'text-black'}`} style={{ fontSize: '20px' }}>
+              {filled ? 'check' : 'description'}
+            </span>
+            {!mobile && (
+              <span className={`text-xs whitespace-nowrap ${isExpired ? 'text-gray-light' : 'text-black'}`}>
+                {filled ? t('Filled', '資訊已填') : t('Details', '借用資訊')}
+              </span>
+            )}
+          </button>
+        )
 
         return (
           // 選取模式：整組 padding 緩動右移 36px，圓圈從左側淡入（絕對定位在讓出的空間）
           <div key={groupKey} className={`mb-8 transition-[padding] duration-300 ease-in-out ${selectMode ? 'pl-9' : 'pl-0'}`}>
             {/* 第一行：Checkbox（僅選取模式）+ 時間 + 押金 + Chevron */}
-            <div className="relative flex items-center gap-3 max-md:flex-wrap max-md:gap-y-0">
+            <div className="relative flex items-center gap-3 max-md:gap-2">
               {/* Checkbox - 過期訂單也可以被選中用於刪除；invisible 讓隱藏時不能點也不能 tab 到 */}
               <button
-                onClick={() => {
-                  const newSelected = new Set(selectedGroups)
-                  if (isSelected) {
-                    newSelected.delete(groupKey)
-                  } else {
-                    newSelected.add(groupKey)
-                  }
-                  setSelectedGroups(newSelected)
-                }}
+                onClick={toggleSelect}
                 className={`absolute -left-9 top-1/2 -translate-y-1/2 flex items-center justify-center cursor-pointer transition-[opacity,visibility] duration-300 ease-in-out ${selectMode ? 'opacity-100 visible' : 'opacity-0 invisible'}`}
                 aria-label={isSelected ? '取消選取' : '選取'}
               >
@@ -337,15 +405,19 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
                 </span>
               </button>
 
-              {/* 時間 */}
-              <h3 className={`font-english text-xl max-md:text-md max-md:flex-1 max-md:order-1 ${isExpired ? 'text-gray-mid' : 'text-white'}`}>
-                {formatDate(group.startDate)} - {formatDate(group.endDate)} ({getTotalItemCount()})
+              {/* 時間。手機 16px（這頁最大的字）；點日期＝照這個日期去加東西（桌機是第二行的「新增」鈕），不能加的時候就只是字。
+                  手機選取模式：整組右移 36px 後這一行放不下（日期會折行），所以收掉 › 與借用資訊鈕，點日期改成選取這張單 */}
+              <h3 className={`font-english ${mobile ? 'flex-1 min-w-0 text-[1rem]' : 'text-xl'} ${tone}`}>
+                {mobile && (selectMode || !isAddDisabled) ? (
+                  <button onClick={selectMode ? toggleSelect : addMore} className="flex items-center text-left cursor-pointer">
+                    <span>{dateText}</span>
+                    {!selectMode && <span className="material-symbols-outlined shrink-0" style={{ fontSize: '20px' }} aria-hidden="true">chevron_right</span>}
+                  </button>
+                ) : dateText}
               </h3>
 
-              {/* 押金（應用上限） */}
-              <span className={`font-english text-xl ml-auto max-md:text-md max-md:ml-0 max-md:basis-full max-md:order-3 ${isExpired ? 'text-gray-mid' : 'text-white'}`}>
-                NT$ {groupDeposit.toLocaleString()}
-              </span>
+              {/* 押金（應用上限）；手機在第二行右邊，這裡換成借用資訊鈕 */}
+              {mobile ? !selectMode && detailsBtn : <span className={`font-english text-xl ml-auto ${tone}`}>{depositText}</span>}
 
               {/* Chevron 按鈕 */}
               <button
@@ -356,19 +428,22 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
                     toggleSpace(groupKey)
                   }
                 }}
-                className={`flex items-center justify-center max-md:order-2 ${BTN}`}
+                aria-expanded={isExpanded}
+                aria-label={isExpanded ? t('Collapse', '收起') : t('Expand', '展開')}
+                className={`flex items-center justify-center max-md:relative max-md:shrink-0 max-md:w-9 max-md:h-9 max-md:after:absolute max-md:after:-inset-1 ${BTN}`}
               >
+                {/* 過期的單這顆不變灰：展開收起照常能用 */}
                 <span
-                  className={`material-symbols-outlined transition-transform duration-300 text-xl ${isExpanded ? 'rotate-180' : ''} ${isExpired ? 'text-gray-mid' : 'text-white'}`}
-                  style={{ fontSize: '30px' }}
+                  className={`material-symbols-outlined transition-transform duration-300 text-white ${isExpanded ? 'rotate-180' : ''}`}
+                  style={{ fontSize: mobile ? '24px' : '30px' }}
                 >
                   expand_more
                 </span>
               </button>
             </div>
 
-            {/* 第二行：Tags + 填寫資訊按鈕 + Add 按鈕 */}
-            <div className="flex flex-wrap items-center gap-3 py-4">
+            {/* 第二行：Tags + 填寫資訊按鈕 + Add 按鈕；手機：Tags + 這張單的押金 */}
+            <div className="flex flex-wrap items-center gap-3 py-4 max-md:gap-2 max-md:py-2">
               {/* 類別標籤 (SPC 空間 / EQPT 設備) */}
               <span className={`${CHIP} bg-gray-dark ${isExpired ? 'text-gray-light' : 'text-white'}`}>
                 {t(categoryLabel.en, categoryLabel.zh)}
@@ -414,48 +489,29 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
                 )
               })}
 
-              {/* 操作按鈕群組 - 靠右對齊 */}
+              {/* 靠右：桌機是操作按鈕（借用資訊、新增），手機是這張單的押金 */}
               <div className="ml-auto flex items-center gap-3">
-                {/* 填寫狀態按鈕 */}
-                <button
-                  onClick={() => {
-                    setCurrentEditingGroup(groupKey) // 借用資訊每張訂單各填（設備／空間分單）
-                    setCurrentBookingType(bookingType)
-                    setIsDetailsDialogOpen(true)
-                  }}
-                  disabled={isExpired}
-                  className={`pl-2 pr-3 py-1 flex items-center justify-center gap-1 rounded-lg ${bookingDetails[groupKey] ? 'bg-green' : 'bg-yellow'} ${BTN}`}
-                >
-                  <span className={`material-symbols-outlined text-md ${isExpired ? 'text-gray-light' : 'text-black'}`} style={{ fontSize: '20px' }}>
-                    {bookingDetails[groupKey] ? 'check' : 'description'}
-                  </span>
-                  <span className={`text-xs whitespace-nowrap ${isExpired ? 'text-gray-light' : 'text-black'}`}>
-                    {bookingDetails[groupKey] ? (
-                      <>{t('Filled', '資訊已填')}</>
-                    ) : (
-                      <>{t('Details', '借用資訊')}</>
-                    )}
-                  </span>
-                </button>
-
-                {/* Add 按鈕 */}
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    handleAddMore(group.category, group.startDate, group.endDate, bookingType)
-                  }}
-                  disabled={isAddDisabled}
-                  className={`pl-2 pr-3 py-1 flex items-center justify-center gap-1 rounded-lg ${BTN_OUTLINE}`}
-                >
-                  <span className="material-symbols-outlined text-md" style={{ fontSize: '20px' }}>add</span>
-                  <span className="text-xs whitespace-nowrap">{t('Add', '新增')}</span>
-                </button>
+                {mobile ? (
+                  <span className={`font-english text-[1rem] ${tone}`}>{depositText}</span>
+                ) : (
+                  <>
+                    {detailsBtn}
+                    <button
+                      onClick={addMore}
+                      disabled={isAddDisabled}
+                      className={`pl-2 pr-3 py-1 flex items-center justify-center gap-1 rounded-lg ${BTN_OUTLINE}`}
+                    >
+                      <span className="material-symbols-outlined text-md" style={{ fontSize: '20px' }}>add</span>
+                      <span className="text-xs whitespace-nowrap">{t('Add', '新增')}</span>
+                    </button>
+                  </>
+                )}
               </div>
             </div>
 
-            {/* 第三行：過期提示 + 鉛筆改日期（僅過期時顯示） */}
+            {/* 第三行：過期提示 + 鉛筆改日期（僅過期時顯示）。手機：左邊距同標籤（10px）、跟標籤那一行拉開到 16px */}
             {isExpired && (
-              <div className={`flex items-center justify-between py-1 pl-4 pr-1 mb-4 bg-yellow rounded-lg`}>
+              <div className="flex items-center justify-between py-1 pl-4 pr-1 mb-4 bg-yellow rounded-lg max-md:pl-2.5 max-md:mt-2">
                 <span className="text-xs text-black">{t('Dates expired, please reselect', '日期已過期，請重新選擇')}</span>
                 <button
                   onClick={() => handleEditDate(group.startDate, group.endDate, dateKey, group.category, bookingType)}
@@ -468,9 +524,13 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
               </div>
             )}
 
-            {/* 項目列表 - 展開時往下滑開 */}
+            {/* 項目列表 - 展開時往下滑開。日期已過期：整個清單鎖住、變淡（2026-11-20 Bernard：過期的單只能改日期或整張刪掉，
+                不能再動裡面的東西）——inert 擋點擊與鍵盤，pointer-events-none 給不認得 inert 的舊瀏覽器 */}
             <Collapse open={isExpanded}>
-              <div>
+              <div
+                ref={el => { if (el) el.inert = isExpired }}
+                className={isExpired ? 'opacity-30 pointer-events-none' : ''}
+              >
                 {group.category === 'space' ? (
                   // Space 項目渲染
                   (() => {
@@ -509,11 +569,14 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
                       const takenIds = isExpired ? [] : sortBlockIds(blocks.filter(isTaken).map(b => b.id))
 
                       renderedItems.push(
-                        <div
+                        <ItemRow
                           key={areaGroupKey}
-                          className={`grid grid-cols-[80px_1fr_120px_40px] max-md:grid-cols-[64px_1fr_auto] gap-6 max-md:gap-x-3 max-md:gap-y-1 py-3 border-b border-gray-mid items-center transition-opacity duration-300 ${
-                            isRemoving ? 'opacity-0' : 'opacity-100'
-                          }`}
+                          className="grid-cols-[80px_1fr_120px_40px] max-md:grid-cols-[64px_1fr_auto]"
+                          swipe={swipe}
+                          fading={isRemoving}
+                          // 一次刪除該區域所有區塊
+                          onRemove={() => blocks.forEach(block => handleRemoveItem(block.id, group.startDate, group.endDate))}
+                          removeLabel={t(`Remove all ${areaName} blocks`, `移除 ${areaName} 所有區塊`)}
                         >
                           {/* 縮圖 */}
                           <div
@@ -549,19 +612,7 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
                           <div className="font-english text-sm text-white text-center max-md:col-start-2 max-md:col-span-2 max-md:row-start-2 max-md:text-left">
                             NT$ {totalDeposit.toLocaleString()}
                           </div>
-
-                          {/* 刪除按鈕 - 一次刪除該區域所有區塊 */}
-                          <button
-                            onClick={() => {
-                              // 刪除該區域的所有區塊
-                              blocks.forEach(block => handleRemoveItem(block.id, group.startDate, group.endDate))
-                            }}
-                            className={`font-english text-sm text-white max-md:col-start-3 max-md:row-start-1 max-md:justify-self-end ${TAP} ${BTN}`}
-                            title={`移除 ${areaName} 所有區塊`}
-                          >
-                            ✕
-                          </button>
-                        </div>
+                        </ItemRow>
                       )
                     })
 
@@ -570,11 +621,13 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
                       const isRemoving = removingItems.has(`${item.id}_${group.startDate}_${group.endDate}`)
 
                       renderedItems.push(
-                        <div
+                        <ItemRow
                           key={item.id}
-                          className={`grid grid-cols-[80px_1fr_120px_40px] max-md:grid-cols-[64px_1fr_auto] gap-6 max-md:gap-x-3 max-md:gap-y-1 py-3 border-b border-gray-mid items-center transition-opacity duration-300 ${
-                            isRemoving ? 'opacity-0' : 'opacity-100'
-                          }`}
+                          className="grid-cols-[80px_1fr_120px_40px] max-md:grid-cols-[64px_1fr_auto]"
+                          swipe={swipe}
+                          fading={isRemoving}
+                          onRemove={() => handleRemoveItem(item.id, group.startDate, group.endDate)}
+                          removeLabel={t('Remove', '移除')}
                         >
                           {/* 縮圖 */}
                           <div
@@ -598,15 +651,7 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
                           <div className="font-english text-sm text-white text-center max-md:col-start-2 max-md:col-span-2 max-md:row-start-2 max-md:text-left">
                             NT$ {item.deposit.toLocaleString()}
                           </div>
-
-                          {/* 刪除按鈕 */}
-                          <button
-                            onClick={() => handleRemoveItem(item.id, group.startDate, group.endDate)}
-                            className={`font-english text-sm text-white max-md:col-start-3 max-md:row-start-1 max-md:justify-self-end ${TAP} ${BTN}`}
-                          >
-                            ✕
-                          </button>
-                        </div>
+                        </ItemRow>
                       )
                     })
 
@@ -622,22 +667,25 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
                     const otherItemsQty = getCartQuantity(item.id) - item.quantity
                     const maxQtyForThisItem = totalStock - otherItemsQty
 
-                    // 日期已過期：新時段的庫存未知，先改日期才能調數量（也不判缺貨）
+                    // 日期已過期：新時段的庫存未知，先改日期才能調數量（也不判缺貨）——整個清單已經鎖住變淡（見上面 inert），
+                    // 這裡的 − ＋ 不另外停用，免得淡上加淡
                     // 檢查小量設備 9 件限制（本組已達 9 件即禁止增加）
                     // （補齊組合的最後一個零件會讓件數變少，所以看 +1 之後是否超過 9）
                     const plusOne = group.items.map(i => (i.id === item.id ? { ...i, quantity: i.quantity + 1 } : i))
-                    const canIncrement = !isExpired && item.quantity < maxQtyForThisItem && !isLittleBookingLimitReached(group, plusOne, 10)
-                    const canDecrement = !isExpired && item.quantity > 1
+                    const canIncrement = isExpired || (item.quantity < maxQtyForThisItem && !isLittleBookingLimitReached(group, plusOne, 10))
+                    const canDecrement = isExpired || item.quantity > 1
 
                     // 判斷是否完全缺貨（當前數量超過最大可用數量）
                     const isOutOfStock = !isExpired && item.quantity > maxQtyForThisItem
 
                     return (
-                      <div
+                      <ItemRow
                         key={item.id}
-                        className={`grid grid-cols-[80px_1fr_140px_120px_40px] max-md:grid-cols-[64px_1fr_auto] gap-6 max-md:gap-x-3 max-md:gap-y-1 py-3 border-b border-gray-mid items-center transition-opacity duration-300 ${
-                          isRemoving ? 'opacity-0' : 'opacity-100'
-                        } ${isOutOfStock ? 'opacity-50' : ''}`}
+                        className={`grid-cols-[80px_1fr_140px_120px_40px] max-md:grid-cols-[64px_1fr_auto] ${isOutOfStock ? 'opacity-50' : ''}`}
+                        swipe={swipe}
+                        fading={isRemoving}
+                        onRemove={() => handleRemoveItem(item.id, group.startDate, group.endDate)}
+                        removeLabel={t('Remove', '移除')}
                       >
                         {/* 縮圖 */}
                         <div
@@ -679,12 +727,13 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
                           )}
                         </div>
 
-                        {/* 數量調整 */}
-                        <div className="flex items-center justify-center gap-4 max-md:gap-0 max-md:justify-start max-md:col-start-2 max-md:row-start-2">
+                        {/* 數量調整。手機：在名稱那一行的右邊，− ＋ 有框（同設備頁明細面板），框 36px、點擊範圍撐到 44px */}
+                        <div className="flex items-center justify-center gap-4 max-md:gap-0 max-md:col-start-3 max-md:row-start-1">
                           <button
                             onClick={() => onQuantityChange(item.id, item.quantity - 1)}
                             disabled={!canDecrement}
-                            className={`font-english text-sm text-white max-md:w-11 max-md:h-11 ${BTN}`}
+                            aria-label={t('Fewer', '減少')}
+                            className={`font-english text-sm text-white ${STEP_BOX} ${BTN}`}
                           >
                             -
                           </button>
@@ -694,25 +743,18 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
                           <button
                             onClick={() => onQuantityChange(item.id, item.quantity + 1)}
                             disabled={!canIncrement}
-                            className={`font-english text-sm text-white max-md:w-11 max-md:h-11 ${BTN}`}
+                            aria-label={t('More', '增加')}
+                            className={`font-english text-sm text-white ${STEP_BOX} ${BTN}`}
                           >
                             +
                           </button>
                         </div>
 
-                        {/* 押金 */}
-                        <div className="font-english text-sm text-white text-center max-md:col-start-3 max-md:row-start-2 max-md:text-right">
+                        {/* 押金；手機在名稱下面 */}
+                        <div className="font-english text-sm text-white text-center max-md:col-start-2 max-md:row-start-2 max-md:text-left">
                           NT$ {(item.deposit * item.quantity).toLocaleString()}
                         </div>
-
-                        {/* 刪除按鈕 */}
-                        <button
-                          onClick={() => handleRemoveItem(item.id, group.startDate, group.endDate)}
-                          className={`font-english text-sm text-white max-md:col-start-3 max-md:row-start-1 max-md:justify-self-end ${TAP} ${BTN}`}
-                        >
-                          ✕
-                        </button>
-                      </div>
+                      </ItemRow>
                     )
                   })
                 )}
