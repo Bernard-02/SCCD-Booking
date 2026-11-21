@@ -89,6 +89,8 @@
     /* macOS 預設平滑會把字渲染得偏粗（黑底白字尤其明顯），antialiased 與主流網站一致 */
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    /* 各頁自己有 bg-black；這裡是頁面以外露出來的地方：加到主畫面後 iPhone 瀏海／底部橫條的留白、拉過頭的回彈 */
+    background-color: var(--color-black);
   }
 
   /* 英文字距＝Inter 官方「Dynamic Metrics」（rsms.me/inter）：tracking(em) = −0.0223 + 0.185·e^(−0.1745·px)。

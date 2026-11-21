@@ -5,6 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SCCDSA Booking</title>
 
+  <!-- 加到主畫面（2026-11-19）：從手機主畫面的圖示開＝全螢幕、沒有網址列。名稱與圖示在 public/manifest.webmanifest；
+       icon 目前是佔位圖，換圖直接蓋掉 public/Icons 裡同名的三個檔（路徑大小寫要一樣，Vercel 分大小寫）。
+       不做 service worker：借東西本來就要連線。iPhone 的瀏海與底部橫條由系統自己留白（沒開 viewport-fit=cover），留白的顏色＝body 底色 -->
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <meta name="theme-color" content="#000000" />
+  <link rel="icon" href="/Icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="/Icons/apple-touch-icon.png" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+
   <!-- 字體全部自架：Inter／Noto Sans TC 由 main.tsx import @fontsource；Material Symbols 只要 FILL 軸（收藏實心／空心）465 KB，
        @font-face 內嵌在這裡（不放 CSS bundle）讓下面的 fonts.load 一解析 HTML 就能開始下載。換字型檔請改檔名（vercel.json 設 immutable 快取） -->
   <style>
