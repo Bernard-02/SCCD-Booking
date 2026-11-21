@@ -543,10 +543,10 @@ const SpacePage: React.FC = () => {
         <div className="container flex flex-1 gap-6 overflow-hidden items-stretch pb-6 max-lg:flex-col max-lg:gap-3 max-lg:pb-3 max-lg:overflow-y-auto">
           {/* 左側欄位：20% */}
           <div className="w-[20%] max-lg:w-full flex-shrink-0 flex flex-col overflow-hidden relative">
-            {/* 返回上一頁＋標題在箭頭下方 */}
+            {/* 返回上一頁＋標題在箭頭下方；手機（md 以下）這兩個在 Header，這列只剩右邊的鈕 */}
             <div className="flex-shrink-0 max-lg:flex max-lg:items-center max-lg:gap-3">
-              <BackButton />
-              <h1 className="text-white text-xl mb-6 max-lg:mb-0 max-lg:text-md">{t('Space', '空間')}</h1>
+              <BackButton className="max-md:hidden" />
+              <h1 className="text-white text-xl mb-6 max-lg:mb-0 max-lg:text-md max-md:hidden">{t('Space', '空間')}</h1>
               {/* lg 以下圖例收起來，這顆展開；有篩選時標粉點，收著也看得出來 */}
               <button
                 type="button"

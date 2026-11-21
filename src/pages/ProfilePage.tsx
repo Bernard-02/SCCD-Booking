@@ -2,15 +2,18 @@
  * 個人資料頁面
  * 左：分頁選單（訂單／個人資料）；訂單＝圓角卡片 accordion，展開直接看明細（取代原 /order 詳情頁），
  * 右上角為使用說明；姓名改顯示在 Footer 的 Profile icon 旁。
+ * 分頁放在網址（/profile＝訂單、/profile?tab=me＝個人資料）：手機沒有左選單，由底部分頁列的「訂單」「我的」各自連過來（2026-11-19）。
+ * 手機的「我的」（2026-11-20 Bernard 定）：上面帳號狀態置中，下面一串選單（MobileSettings：個人資料／語言／其他連結／登出，不畫線），
+ * 前三個點進內頁（?view=info｜lang｜links，Header 左邊換成返回箭頭，標題在箭頭下面一列）；個人資料的內頁＝這裡的欄位。桌機照舊一頁：帳號狀態＋欄位。
  */
 
 import { BTN, CHIP, TAP } from '@/components/common/btn'
 import React, { useState, useEffect, useRef } from 'react'
 import { useNavigate, useLocation, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
-import Header from '../components/layouts/Header'
+import Header, { ME_VIEWS } from '../components/layouts/Header'
 import Footer from '../components/layouts/Footer'
-import BackButton from '../components/common/BackButton'
+import MobileSettings from '../components/profile/MobileSettings'
 import ExtendDialog from '../components/profile/ExtendDialog'
 import ModifyOrderDialog, { type ModifyLine } from '../components/profile/ModifyOrderDialog'
 import ChangePickupDialog from '../components/profile/ChangePickupDialog'
@@ -32,6 +35,7 @@ import { slotClosed, slotEnd, slotLabel, pendingMsRemaining, displayOrderStatus,
 import { useSuspension } from '../hooks/useSuspension'
 import { useToast } from '../hooks/useToast'
 import { useT } from '../stores/langStore'
+import { useIsMobile } from '../hooks/useIsMobile'
 
 type ProfileSection = 'history' | 'profile'
 
@@ -49,7 +53,13 @@ const toModifyLines = (r: Receipt): ModifyLine[] => {
 
 const ProfilePage: React.FC = () => {
   const t = useT()
-  const [currentSection, setCurrentSection] = useState<ProfileSection>('history')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const currentSection: ProfileSection = searchParams.get('tab') === 'me' ? 'profile' : 'history'
+  const setCurrentSection = (s: ProfileSection) => setSearchParams(s === 'profile' ? { tab: 'me' } : {}, { replace: true })
+  // 手機「我的」的內頁（null＝選單那一頁）；桌機沒有內頁
+  const isMobile = useIsMobile()
+  const rawView = searchParams.get('view') ?? ''
+  const view = isMobile && currentSection === 'profile' && ME_VIEWS[rawView] ? rawView : null
   const { logout } = useAuth()
   const navigate = useNavigate()
   const handleLogout = async () => {
@@ -72,15 +82,13 @@ const ProfilePage: React.FC = () => {
       {/* Main Content */}
       <main className="flex-1 pt-[calc(var(--gutter)+4rem)] max-md:pt-[calc(var(--gutter)+3rem)] flex flex-col overflow-hidden">
         <div className="container h-full flex flex-col">
-          {/* 手機：返回上一頁（同清單、通知頁）；桌機從 Header／Footer 就走得掉，不放 */}
-          <div className="md:hidden mb-4"><BackButton /></div>
           {/* 左右分割佈局 */}
-          <div className="flex flex-1 overflow-hidden pt-4 pb-4 max-md:flex-col max-md:gap-4 max-md:pt-0">
-            {/* 左側：功能選單（佔 3） */}
-            <div className="w-[30%] max-md:w-full flex-shrink-0 pr-3 max-md:pr-0 flex flex-col items-start">
+          <div className="flex flex-1 overflow-hidden pt-4 pb-4 max-md:flex-col max-md:pt-0">
+            {/* 左側：功能選單（佔 3）。手機不顯示：分頁在底部分頁列，後台與登出在 MobileSettings */}
+            <div className="w-[30%] max-md:hidden flex-shrink-0 pr-3 flex flex-col items-start">
               {/* 選中的分頁＝白底黑字圓角矩形（同訂單卡片展開時的反白）；inline-flex＝各項同寬、以最長的為準；
                   樣式共用 components/common/navItem.ts */}
-              <nav className="inline-flex flex-col gap-2 flex-1 max-md:flex-row max-md:flex-wrap max-md:w-full">
+              <nav className="inline-flex flex-col gap-2 flex-1">
                 {menuItems.map((item) => (
                   <button
                     key={item.id}
@@ -91,7 +99,6 @@ const ProfilePage: React.FC = () => {
                     <span>{t(item.en, item.zh)}</span>
                   </button>
                 ))}
-                {/* 後台原則上用電腦，手機只有基礎 RWD（不破版），入口照樣給 */}
                 {hasBackend && (
                   <button onClick={() => navigate('/admin/orders')} className={navItemCls(false)}>
                     <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>admin_panel_settings</span>
@@ -99,7 +106,7 @@ const ProfilePage: React.FC = () => {
                   </button>
                 )}
                 {/* 登出：放同一欄底部，緊貼 Footer 的 Profile 頭像上方；hover 紅字＋灰底（同後台側欄，危險動作不用選中的白底） */}
-                <button onClick={handleLogout} className={`mt-auto max-md:mt-0 max-md:ml-auto ${NAV_ITEM} pl-3 pr-4 text-gray-light hover:text-error hover:bg-gray-dark`}>
+                <button onClick={handleLogout} className={`mt-auto ${NAV_ITEM} pl-3 pr-4 text-gray-light hover:text-error hover:bg-gray-dark`}>
                   <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>logout</span>
                   <span>{t('Log out', '登出')}</span>
                 </button>
@@ -109,9 +116,16 @@ const ProfilePage: React.FC = () => {
             {/* 右側：內容區域 */}
             <div className="flex-1 min-h-0 pl-12 pr-6 max-md:pl-0 max-md:pr-0 overflow-y-auto">
               <div id="content-area">
+                {/* 手機內頁的標題：Header 的返回箭頭下面一列、靠左（同通知頁）。標題到第一行字都是 24px：語言／其他連結的列自己上面有 12px */}
+                {view && <h1 className={`text-white text-md ${view === 'info' ? 'mb-6' : 'mb-3'}`}>{t(...ME_VIEWS[view])}</h1>}
                 {/* 根據當前選擇的section渲染內容 */}
                 {currentSection === 'history' && <RentalHistorySection />}
-                {currentSection === 'profile' && <ProfileDataSection />}
+                {currentSection === 'profile' && (
+                  <ProfileDataSection part={!isMobile ? undefined : view === 'info' ? 'fields' : view ? 'none' : 'status'} />
+                )}
+                {currentSection === 'profile' && isMobile && view !== 'info' && (
+                  <MobileSettings view={view} hasBackend={hasBackend} onBackend={() => navigate('/admin/orders')} onLogout={handleLogout} />
+                )}
               </div>
             </div>
           </div>
@@ -642,7 +656,7 @@ const RentalHistorySection: React.FC = () => {
   return (
     <div>
       {/* 使用說明：訂單頁右上的按鈕，點擊開彈窗（同其他確認視窗外觀）；捲動時 sticky 黏在頂部，黑底＋pb 蓋住捲上來的訂單卡 */}
-      <div className="sticky top-0 z-10 bg-black flex justify-end pb-6">
+      <div className="sticky top-0 z-10 bg-black flex items-center justify-end pb-6">
         <button
           type="button"
           onClick={() => setGuideOpen(true)}
@@ -746,8 +760,9 @@ const maskEmail = (e: string): string => {
   return `${local.slice(0, 2)}${'*'.repeat(Math.max(3, local.length - 2))}@${domain}`
 }
 
-// 個人資料區塊
-const ProfileDataSection: React.FC = () => {
+// 個人資料區塊。part（手機用，不給＝桌機，全部都畫）：'status'＝只有帳號狀態（「我的」那一頁，置中）、'fields'＝只有資料欄位（個人資料內頁）、
+// 'none'＝都不畫（語言、其他連結的內頁）。用 hidden 藏、一直掛著：進內頁再回來不會重抓訂單、帳號狀態不會閃一下
+const ProfileDataSection: React.FC<{ part?: 'status' | 'fields' | 'none' }> = ({ part }) => {
   const t = useT()
   const { currentUser, updateUser } = useAuth()
   // 手機直接讀登入資料：存了就寫回去（updateUser），切到訂單分頁再回來、重新整理都還在
@@ -796,12 +811,12 @@ const ProfileDataSection: React.FC = () => {
 
 
   return (
-    <div style={{ width: '80%' }}>
+    <div className="md:w-4/5">
       {/* 帳號狀態區塊（英上中下）：停權＞逾期警示（第 2-6 級）＞正常（第 1 級） */}
-      <div className="account-status-section">
+      <div className={`account-status-section max-md:text-center max-md:pt-4 max-md:pb-6 ${part && part !== 'status' ? 'hidden' : ''}`}>
         {isSuspended ? (
           <>
-            <div className="mb-6">
+            <div className="mb-6 max-md:mb-2">
               <p className="text-white text-md">
                 {t(
                   <>Your account is <span style={{ color: 'var(--color-error)', fontWeight: 600 }}>Suspended</span></>,
@@ -815,7 +830,7 @@ const ProfileDataSection: React.FC = () => {
           </>
         ) : worstOverdueDays > 0 ? (
           <>
-            <div className="mb-6">
+            <div className="mb-6 max-md:mb-2">
               <p className="text-white text-md">
                 {t(
                   <>Account status <span style={{ color: tier >= 6 ? 'var(--color-error)' : tier >= 4 ? 'var(--color-orange)' : 'var(--color-yellow)', fontWeight: 600 }}>Level {tier}</span></>,
@@ -834,7 +849,7 @@ const ProfileDataSection: React.FC = () => {
           </>
         ) : owed > 0 ? (
           <>
-            <div className="mb-6">
+            <div className="mb-6 max-md:mb-2">
               <p className="text-white text-md">
                 {t(
                   <>You have an unpaid fine of <span className="font-english" style={{ color: 'var(--color-pink)', fontWeight: 600 }}>NT$ {owed.toLocaleString()}</span></>,
@@ -848,7 +863,7 @@ const ProfileDataSection: React.FC = () => {
           </>
         ) : (
           <>
-            <div className="mb-6">
+            <div className="mb-6 max-md:mb-2">
               <p className="text-white text-md">
                 {t(
                   <>You're in <span style={{ color: 'var(--color-green)', fontWeight: 600 }}>Good Standing</span></>,
@@ -863,11 +878,11 @@ const ProfileDataSection: React.FC = () => {
         )}
       </div>
 
-      {/* 分割線（上下對稱間距） */}
-      <div className="border-t border-gray-mid my-12"></div>
+      {/* 分割線（上下對稱間距）；手機不畫 */}
+      <div className={`border-t border-gray-mid my-12 ${part ? 'hidden' : ''}`}></div>
 
-      {/* 個人資料欄位 */}
-      <div className="space-y-10">
+      {/* 個人資料欄位；手機每一項之間都是 24px */}
+      <div className={`space-y-10 max-md:space-y-6 ${part && part !== 'fields' ? 'hidden' : ''}`}>
         {/* 第一行：姓名和班級 */}
         <div className="grid grid-cols-2 gap-24 max-md:grid-cols-1 max-md:gap-6">
           <div>

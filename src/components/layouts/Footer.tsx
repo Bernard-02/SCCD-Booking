@@ -1,15 +1,18 @@
 /**
- * Footer 組件（桌機）
- * 左 Profile icon＋學號姓名（登出在 Profile 頁側欄底部）、中 Copyright（Easter Egg）、右 語言切換＋link icon（工作室／攝影棚／官網）
+ * Footer 組件
+ * 桌機：左 Profile icon＋學號姓名（登出在 Profile 頁側欄底部）、中 Copyright（Easter Egg）、右 語言切換＋link icon（工作室／攝影棚／官網）
+ * 手機（md 以下，2026-11-19）：整個換成底部分頁列 BottomNav；語言與外部連結在「我的」分頁（MobileSettings）
  */
 
 import { BTN, TAP } from '@/components/common/btn'
 import React, { useState, useRef, useEffect } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../../contexts/AuthContext'
+import { useIsMobile } from '../../hooks/useIsMobile'
 import { useLangStore, useT } from '../../stores/langStore'
+import BottomNav from './BottomNav'
 
-const EXTERNAL_LINKS = [
+export const EXTERNAL_LINKS = [
   { en: 'Studio', zh: '工作室', icon: 'desk', href: 'https://drive.google.com/drive/folders/1LimCk34X8UdWWo4hQx4a3AWDxrfX8bdL?usp=drive_link' },
   { en: 'Film Studio', zh: '專業攝影棚', icon: 'photo_camera', href: 'https://drive.google.com/drive/folders/1z6eI-UGdBTNubM7bjw-0Erf4puDikobK?usp=drive_link' },
   { en: 'To SCCD', zh: '官網', icon: 'school', href: 'https://sccd.usc.edu.tw/' },
@@ -19,6 +22,7 @@ const Footer: React.FC = () => {
   const { currentUser } = useAuth()
   const t = useT()
   const { pathname } = useLocation()
+  const isMobile = useIsMobile()
   const toggleLang = useLangStore((s) => s.toggleLang)
   const [linksMenuOpen, setLinksMenuOpen] = useState(false)
   const [isHovering, setIsHovering] = useState(false)
@@ -136,11 +140,13 @@ const Footer: React.FC = () => {
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [])
 
+  // 只掛一份：BottomNav 自己讀購物車，不用 CSS 藏
+  if (isMobile) return <BottomNav />
+
   return (
-    <footer className="bg-transparent pt-6 max-md:pt-3 pb-[var(--gutter)]">
+    <footer className="bg-transparent pt-6 pb-[var(--gutter)]">
       <div className="container">
-        {/* 手機收掉中間的 Copyright（hover 彩蛋沒有觸控），左右兩邊同桌機 */}
-        <div className="grid grid-cols-[1fr_auto] md:grid-cols-[1fr_auto_1fr] items-end">
+        <div className="grid grid-cols-[1fr_auto_1fr] items-end">
           {/* 左：Profile（登出放在 Profile 頁側欄底部，就在這個頭像上方） */}
           <div className="justify-self-start">
             <Link
@@ -155,7 +161,7 @@ const Footer: React.FC = () => {
 
           {/* 中：Copyright（hover 彩蛋） */}
           <div
-            className="relative hidden md:block font-english font-bold text-white text-center text-sm"
+            className="relative font-english font-bold text-white text-center text-sm"
             onMouseEnter={() => setIsHovering(true)}
             onMouseLeave={() => setIsHovering(false)}
           >
