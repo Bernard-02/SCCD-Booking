@@ -5,13 +5,14 @@
 
 import { useSyncExternalStore } from 'react'
 
-const QUERY = '(max-width: 767px)'
-
-export const useIsMobile = () => useSyncExternalStore(
+/** 目前符不符合這個 media query（視窗變了會重畫）。其他斷點用這個，例如日期列 lg 以下：useMedia('(width < 64rem)') */
+export const useMedia = (query: string) => useSyncExternalStore(
   onChange => {
-    const mq = window.matchMedia(QUERY)
+    const mq = window.matchMedia(query)
     mq.addEventListener('change', onChange)
     return () => mq.removeEventListener('change', onChange)
   },
-  () => window.matchMedia(QUERY).matches
+  () => window.matchMedia(query).matches
 )
+
+export const useIsMobile = () => useMedia('(max-width: 767px)')

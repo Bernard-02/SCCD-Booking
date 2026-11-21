@@ -33,6 +33,10 @@ const put = (key: string | null, value: unknown): void => {
 
 export const writeCart = (items: CartItem[]): void => put(cartKey(), items)
 
+/** 清單徽章的件數（Header、手機底部分頁列）：設備累加數量，編號區每格、教室每間算 1 */
+export const cartItemCount = (cart: CartItem[]): number =>
+  cart.reduce((sum, i) => sum + (i.category === 'equipment' ? i.quantity : i.category === 'space-block' || i.category === 'classroom' ? 1 : 0), 0)
+
 /** 各單借用資訊（cartGroupKey → BookingDetailsData），同購物車依學號分開存：sccd_booking_details_{學號} */
 export const detailsKey = (): string | null => {
   const id = getCurrentStudentId()

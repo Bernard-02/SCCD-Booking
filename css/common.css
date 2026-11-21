@@ -28,7 +28,7 @@
   flex-shrink: 0;
   width: 1.125rem;
   height: 1.125rem;
-  border: 1.5px solid white; /* 2026-11-11 由 1px 加粗：手機上 1px 太細，清單頁送出條件的圈（StatusCircle）同這個線寬 */
+  border: 2px solid white; /* 2026-11-20 改 2px：同 Material icon 的線寬（清單頁警示的 info 圈就在旁邊，1.5px 看得出比較細）；清單頁送出條件的圈（StatusCircle）同這個線寬 */
   border-radius: 50%;
   background-color: transparent;
   cursor: pointer;
@@ -110,7 +110,7 @@
 
 /* 平板和手機 (767px以下) */
 @media (max-width: 767px) {
-  :root { --gutter: 1.5rem; }
+  :root { --gutter: 1rem; } /* 2026-11-20 從 1.5rem 縮小（Bernard：手機左右可以再小一點）；16px＝Material／iOS 的手機頁邊距 */
   
   /* 手機版 Toast 樣式 */
   .toast, #notification {
