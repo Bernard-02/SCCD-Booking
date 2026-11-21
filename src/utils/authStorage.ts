@@ -19,8 +19,10 @@ export interface LoginData {
 /** 後台帳號的登入期限（學會共用電腦）：從登入起算、不續期。server 端同值在 supabase/admin-session-limit.sql，改的話兩邊一起改 */
 export const ADMIN_SESSION_MS = 12 * 60 * 60 * 1000
 
-/** admin 看固定期限；其他人看閒置效期 expiresIn（loginTime 每次開 app 續）。這裡只負責到期登出，權限防線在 user_role() */
+/** admin 看固定期限；其他人看閒置效期 expiresIn（loginTime 每次開 app 續）。這裡只負責到期登出，權限防線在 user_role()。
+ *  記住的 Google 登入一律算過期：2026-11-21 起 Google 登入不記住（每次開站自己按一下），這條是把之前記住的清掉 */
 export const isLoginExpired = (data: LoginData, now = Date.now()): boolean =>
+  (data.rememberMe && data.student?.provider === 'google') ||
   now > data.loginTime + (data.student?.role === 'admin' ? ADMIN_SESSION_MS : data.expiresIn)
 
 /**

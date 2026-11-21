@@ -4,7 +4,7 @@
  */
 
 import React from 'react'
-import { Navigate, useLocation } from 'react-router-dom'
+import { Navigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 
 interface ProtectedRouteProps {
@@ -13,7 +13,6 @@ interface ProtectedRouteProps {
 
 const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children }) => {
   const { isAuthenticated, isLoading } = useAuth()
-  const location = useLocation()
 
   // 正在載入認證狀態時，顯示載入畫面
   if (isLoading) {
@@ -27,11 +26,10 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children }) => {
     )
   }
 
-  // 未登入時，重定向到登入頁面，並記錄原始 URL
+  // 未登入時導去登入頁。不帶 redirect_url：登入後一律進首頁（型錄），不回到上次停的頁面（2026-11-19 定）；
+  // 會帶 redirect_url 的只剩訪客按加入清單（useCart.loginPath，要回原頁還原選取）與後台到期
   if (!isAuthenticated) {
-    // 將當前頁面 URL 作為 redirect_url 參數傳遞
-    const redirectUrl = encodeURIComponent(location.pathname + location.search)
-    return <Navigate to={`/?redirect_url=${redirectUrl}`} replace />
+    return <Navigate to="/" replace />
   }
 
   // 已登入，顯示受保護的內容

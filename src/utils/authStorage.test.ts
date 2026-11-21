@@ -20,4 +20,10 @@ describe('isLoginExpired', () => {
     expect(isLoginExpired(login('student'), 30 * DAY)).toBe(false)
     expect(isLoginExpired(login('student'), 30 * DAY + 1)).toBe(true)
   })
+
+  it('Google 登入不記住：之前記住的算過期，只存在這個分頁的不算', () => {
+    const google = { ...login('student'), student: { role: 'student', provider: 'google' } as LoginData['student'] }
+    expect(isLoginExpired(google, 0)).toBe(true)
+    expect(isLoginExpired({ ...google, rememberMe: false }, 0)).toBe(false)
+  })
 })

@@ -34,7 +34,8 @@ interface AuthProviderProps {
 
 export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const [currentUser, setCurrentUser] = useState<Student | null>(null)
-  const [isLoading, setIsLoading] = useState(true)
+  // 沒有記住的登入就不用等：第一個畫面直接當訪客（登入頁才不會閃一下「登入中…」）；有的話要先確認 Supabase 憑證還在
+  const [isLoading, setIsLoading] = useState(() => readLoginData() !== null)
 
   // 從 storage 載入用戶數據
   const loadUserFromStorage = useCallback((): Student | null => {
@@ -135,8 +136,6 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   // 初始化：載入用戶數據
   useEffect(() => {
     const initAuth = async () => {
-      setIsLoading(true)
-
       let user = loadUserFromStorage()
       // app 登入資料還在、但 Supabase 憑證已沒了（被撤銷、手動清除…）→ 視為登出，免得畫面顯示已登入、RPC 卻全回「未登入」。
       // 反過來（只有憑證、沒有 app 資料）不登出：重設密碼信點進來就是這狀態
