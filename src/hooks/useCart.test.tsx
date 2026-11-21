@@ -193,6 +193,20 @@ describe('addToCart', () => {
     expect(res!.reason).toContain('已過期')
   })
 
+  it('既有訂單已過期（起租日過了、歸還日還沒到）：同一個時段也不能再加', () => {
+    // 日期列跟著購物車那張單走（過期的日期照樣顯示），所以要加的東西會帶同一個時段
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 10, 20, 10, 0))
+    const period = { startDate: '2026-11-18', endDate: '2026-11-25' }
+    localStorage.setItem('sccd-rental-cart_s1', JSON.stringify([item(period)]))
+    const { result } = renderHook(() => useCart())
+    let res: { ok: boolean; reason?: string }
+    act(() => { res = result.current.addToCart(item({ id: 'light', name: '燈', ...period })) })
+    expect(res!.ok).toBe(false)
+    expect(res!.reason).toContain('已過期')
+    vi.useRealTimers()
+  })
+
   it('停權帳號被擋且購物車不變', () => {
     vi.mocked(useSuspension).mockReturnValue(true)
     const { result } = renderHook(() => useCart())

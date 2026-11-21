@@ -5,6 +5,7 @@
 
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react'
 import type { BookingType } from '../types/equipment'
+import { readCart } from '../components/cart/cartHelpers'
 
 interface DateRange {
   startDate: Date | null
@@ -76,6 +77,11 @@ const saveToStorage = (key: string, selection: DateSelection) => {
   }
 }
 
+// 購物車裡已有這一類的單：日期列跟著那張單（DatePickerBar 帶入，過期的也照樣顯示），這裡不自動往後推，
+// 不然每分鐘推一次、DatePickerBar 再改回來，兩邊互相蓋
+const followsCart = (type: 'equipment' | 'space') =>
+  readCart().some(item => (item.category === 'equipment') === (type === 'equipment'))
+
 // 檢查並調整過期的起租日（小量/個人模式）
 const adjustExpiredStartDate = (dateRange: DateRange): DateRange => {
   if (!dateRange.startDate) return dateRange
@@ -113,7 +119,8 @@ const adjustExpiredStartDate = (dateRange: DateRange): DateRange => {
   }
 }
 
-// 檢查並調整大量模式的起租日（應該永遠是今天+3天）
+// 檢查並調整大量模式的起租日：最早今天+3天（空間：今天），比這早的往後推；選得更晚的不動
+// （2026-11-20 修：原本是「不等於今天+3天就改成今天+3天」，選 12/01 起租放一分鐘會被改成三天後）
 const adjustMassStartDate = (dateRange: DateRange, type: 'equipment' | 'space'): DateRange => {
   if (!dateRange.startDate) return dateRange
 
@@ -131,7 +138,7 @@ const adjustMassStartDate = (dateRange: DateRange, type: 'equipment' | 'space'):
   expectedStart.setHours(0, 0, 0, 0)
 
   // 起租日符合規則，保持原樣
-  if (startDate.getTime() === expectedStart.getTime()) {
+  if (startDate >= expectedStart) {
     return dateRange
   }
 
@@ -183,11 +190,13 @@ const loadFromStorage = (key: string, type: 'equipment' | 'space'): DateSelectio
       endDate: parsed.massDates?.endDate ? new Date(parsed.massDates.endDate) : null
     }
 
-    // 小量/個人模式：檢查並調整過期的起租日
-    littleDates = adjustExpiredStartDate(littleDates)
+    if (!followsCart(type)) {
+      // 小量/個人模式：檢查並調整過期的起租日
+      littleDates = adjustExpiredStartDate(littleDates)
 
-    // 大量/團體模式：檢查並調整起租日（應符合今天+3天規則）
-    massDates = adjustMassStartDate(massDates, type)
+      // 大量/團體模式：檢查並調整起租日（應符合今天+3天規則）
+      massDates = adjustMassStartDate(massDates, type)
+    }
 
     const result: DateSelection = {
       littleDates,
@@ -231,7 +240,7 @@ export const DateSelectionProvider: React.FC<{ children: ReactNode }> = ({ child
           // 超過24小時，清空
           setEquipmentDatesState(defaultDateSelection)
           localStorage.removeItem(STORAGE_KEY_EQUIPMENT)
-        } else {
+        } else if (!followsCart('equipment')) {
           // 未超過24小時，檢查起租日是否需要調整
           const adjustedLittleDates = adjustExpiredStartDate(equipmentDates.littleDates)
           const adjustedMassDates = adjustMassStartDate(equipmentDates.massDates, 'equipment')
@@ -257,7 +266,7 @@ export const DateSelectionProvider: React.FC<{ children: ReactNode }> = ({ child
           // 超過24小時，清空
           setSpaceDatesState(defaultDateSelection)
           localStorage.removeItem(STORAGE_KEY_SPACE)
-        } else {
+        } else if (!followsCart('space')) {
           // 未超過24小時，檢查起租日是否需要調整
           const adjustedLittleDates = adjustExpiredStartDate(spaceDates.littleDates)
           const adjustedMassDates = adjustMassStartDate(spaceDates.massDates, 'space')

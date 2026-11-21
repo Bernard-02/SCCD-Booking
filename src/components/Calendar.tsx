@@ -20,7 +20,9 @@ interface CalendarProps {
   /** 最遠可選的起租日；歸還日不受限，由 maxDays 管 */
   maxStartDate?: Date
   maxDays?: number
-  variant?: 'default' | 'dialog' | 'compact' // compact＝後台篩選的下拉月曆：小字、單月（搭配 isMobile）、翻月不受今天限制
+  // compact＝後台篩選的下拉月曆：小字、單月（搭配 isMobile）、翻月不受今天限制
+  // scroll＝lg 以下日期列的整頁日曆（DatePickerBar）：本月起三個月直排往下捲、沒有翻月箭頭，星期列黏在捲動區頂端
+  variant?: 'default' | 'dialog' | 'compact' | 'scroll'
   originalStartDate?: string
   originalEndDate?: string
 }
@@ -112,7 +114,7 @@ const Calendar: React.FC<CalendarProps> = ({
   const minAllowedDate = getMinAllowedDate()
 
   // 日期格字級：前台整頁 3.5rem、對話框 3rem、後台下拉 compact 1rem；compact 置中（欄等寬、左右對稱），其餘靠左
-  const cellSize = variant === 'compact' ? 'text-sm' : isMobile ? 'text-xl' : variant === 'dialog' ? 'text-[length:min(3rem,5.2cqw)]' : 'text-[length:min(3.5rem,5.6cqw)]'
+  const cellSize = variant === 'compact' ? 'text-sm' : isMobile || variant === 'scroll' ? 'text-xl' : variant === 'dialog' ? 'text-[length:min(3rem,5.2cqw)]' : 'text-[length:min(3.5rem,5.6cqw)]'
   const cellCls = `${variant === 'compact' ? 'text-center' : 'text-left'} text-white ${cellSize} font-bold font-english tracking-tighter leading-none py-1 min-w-0`
 
   // 比較兩個日期是否相同
@@ -336,6 +338,24 @@ const Calendar: React.FC<CalendarProps> = ({
       newDate.setMonth(newDate.getMonth() + 1)
       setCurrentDate(newDate)
     }
+  }
+
+  // scroll：三個月＝桌機翻得到的範圍（本月～下下月）；外層自己捲（overflow-y-auto），該月幾行就幾行
+  if (variant === 'scroll') {
+    const months = [0, 1, 2].map(i => generateMonthCalendar(new Date(today.getFullYear(), today.getMonth() + i, 1)))
+    return (
+      <div className="w-full">
+        <div className="sticky top-0 z-10 bg-black grid grid-cols-7 gap-1 py-2 border-b border-gray-mid">
+          {months[0].weekdayCells}
+        </div>
+        {months.map(m => (
+          <div key={m.title} className="pt-6">
+            <div className="text-white text-sm font-english pb-2">{m.title}</div>
+            <div className="grid grid-cols-7 gap-1 auto-rows-[2.75rem]">{m.dateCells}</div>
+          </div>
+        ))}
+      </div>
+    )
   }
 
   // 桌面版：雙月顯示

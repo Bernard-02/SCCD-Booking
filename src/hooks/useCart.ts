@@ -12,7 +12,7 @@ import { tr } from '../stores/langStore'
 import { useSuspension } from './useSuspension'
 import { useAuth } from '../contexts/AuthContext'
 import { cartKey, readCart, writeCart, rescheduleCategory, toDateKey } from '../components/cart/cartHelpers'
-import { minEndDate } from '../utils/timeUtils'
+import { minEndDate, periodExpired } from '../utils/timeUtils'
 
 // 訪客可逛型錄、選日期，加入清單才要求登入
 export const loginRequiredMsg = () => tr('Please log in to add items to your list.', '請先登入才能加入清單')
@@ -181,7 +181,9 @@ export const useCart = () => {
       const existingType = existing.bookingType || 'little'
       const newType = newItem.bookingType || 'little'
       const samePeriod = existing.startDate === newItem.startDate && existing.endDate === newItem.endDate
-      if (existingType === newType && samePeriod) return { allowed: true }
+      // 那張單過期了：同時段也不能再加（日期列跟著購物車，過期的日期照樣顯示），要先重選日期
+      const expired = periodExpired(existing.startDate, existing.endDate)
+      if (existingType === newType && samePeriod && !expired) return { allowed: true }
 
       // 標籤同購物車：設備 小量／大量、空間 個人／團體
       const label = (t: string) => (t === 'little' ? (isEquipment ? '小量' : '個人') : isEquipment ? '大量' : '團體')
@@ -191,13 +193,9 @@ export const useCart = () => {
       const period = `${existing.startDate} – ${existing.endDate}`
       const order = `${label(existingType)}${what}訂單（${period}）`
       const orderEn = `${labelEn(existingType)} ${whatEn} order (${period})`
-      const today = new Date()
-      today.setHours(0, 0, 0, 0)
-      const start = new Date(existing.startDate)
-      start.setHours(0, 0, 0, 0)
       return {
         allowed: false,
-        reason: start < today
+        reason: expired
           ? tr(
               `The ${orderEn} in your cart has expired. Please pick new dates in the cart or clear it first — you can only have one ${whatEn} order at a time.`,
               `購物車內的${order}已過期，請先到購物車重選日期或清除；${what}一次只能有一張訂單`
