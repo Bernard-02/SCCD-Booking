@@ -8,6 +8,7 @@ import React, { useState, useEffect } from 'react'
 import { useLocation } from 'react-router-dom'
 import Header from '../components/layouts/Header'
 import Collapse from '../components/common/Collapse'
+import { SearchBox } from '../components/admin/adminUi'
 import BackButton from '../components/common/BackButton'
 import { navItemCls } from '../components/common/navItem'
 import Footer from '../components/layouts/Footer'
@@ -64,25 +65,29 @@ const EquipmentPage: React.FC = () => {
 
   // 檢視切換（2026-11-14）：清單＝原本的型錄（選數量、加入清單）；現況＝設備 × 日期，一眼看每天還能借幾個（EquipmentStatus）
   const [view, setView] = useState<'list' | 'status'>('list')
-  // 兩顆併成一組：選中白底黑字、沒選中的 hover 也是白底黑字；compact＝手機標題列只放 icon
-  const viewToggle = (compact: boolean) => (
+  const VIEWS = [['list', 'view_list', 'List', '清單'], ['status', 'calendar_view_week', 'Availability', '現況']] as const
+  // 桌機：兩顆併成一組，選中白底黑字、沒選中的 hover 也是白底黑字
+  const viewToggle = (
     <div className="flex gap-1" role="group" aria-label={t('View', '檢視方式')}>
-      {([['list', 'view_list', 'List', '清單'], ['status', 'calendar_view_week', 'Availability', '現況']] as const).map(([key, icon, en, zh]) => (
+      {VIEWS.map(([key, icon, en, zh]) => (
         <button
           key={key}
           type="button"
           onClick={() => setView(key)}
           aria-pressed={view === key}
-          aria-label={t(en, zh)}
-          title={t(en, zh)}
-          className={`${BTN_TOOL} ${compact ? '!px-2' : ''} ${view === key ? '!bg-white !text-black cursor-pointer' : BTN_INVERT}`}
+          className={`${BTN_TOOL} ${view === key ? '!bg-white !text-black cursor-pointer' : BTN_INVERT}`}
         >
           <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>{icon}</span>
-          {!compact && t(en, zh)}
+          {t(en, zh)}
         </button>
       ))}
     </div>
   )
+  // lg 以下只放一顆：顯示的是「點了會換過去」的那個檢視
+  const [otherView, otherIcon, otherEn, otherZh] = VIEWS[view === 'list' ? 1 : 0]
+
+  // 搜尋名稱（lg 以下才有搜尋框；清單、現況都吃）
+  const [search, setSearch] = useState('')
 
   // 分類列表：全部＋固定分類（與後台設備管理共用 EQUIPMENT_CATEGORIES）＋收藏
   const categories = [
@@ -96,38 +101,57 @@ const EquipmentPage: React.FC = () => {
       <Header />
 
       <main className="flex-1 pt-[calc(var(--gutter)+4rem)] max-lg:pt-[calc(var(--gutter)+3rem)] flex flex-col overflow-hidden relative">
-        <div className="container flex flex-1 gap-6 overflow-hidden items-stretch pb-6 max-lg:flex-col max-lg:gap-3 max-lg:pb-3">
+        <div className="container flex flex-1 gap-6 overflow-hidden items-stretch pb-6 max-lg:flex-col max-lg:pb-3">
           {/* 左側欄位：20% */}
-          <div className="w-[20%] max-lg:w-full flex-shrink-0 flex flex-col overflow-hidden">
-            {/* 返回上一頁＋標題在箭頭下方 */}
+          {/* lg 以下 overflow-visible：分類那一排要伸進 container 的左右邊距（見下面 nav） */}
+          <div className="w-[20%] max-lg:w-full flex-shrink-0 flex flex-col overflow-hidden max-lg:overflow-visible">
+            {/* 返回上一頁＋標題在箭頭下方；手機（md 以下）這兩個在 Header，這列是空的 */}
             <div className="flex-shrink-0 max-lg:flex max-lg:items-center max-lg:gap-3">
-              <BackButton />
-              <h1 className="text-white text-xl mb-6 max-lg:mb-0 max-lg:text-md">{t('Equipment', '設備')}</h1>
-              {/* lg 以下：清單／現況切換放標題列（桌機在右邊清單的右上角） */}
-              <div className="lg:hidden ml-auto">{viewToggle(true)}</div>
-              {/* lg 以下圖例收起來，這顆展開；有篩選時標粉點，收著也看得出來。狀態篩選只有清單有 */}
+              <BackButton className="max-md:hidden" />
+              <h1 className="text-white text-xl mb-6 max-lg:mb-0 max-lg:text-md max-md:hidden">{t('Equipment', '設備')}</h1>
+            </div>
+
+            {/* lg 以下（2026-11-19）：搜尋框＋切換檢視（一顆）＋狀態篩選。桌機沒有這列：切換鈕在右邊清單的右上角、圖例固定在左下 */}
+            <div className="lg:hidden flex-shrink-0 flex items-center gap-2 md:mt-3">
+              <SearchBox value={search} onChange={setSearch} placeholder={t('Search equipment', '搜尋設備')} className="flex-1 min-w-0" />
+              <button
+                type="button"
+                onClick={() => setView(otherView)}
+                aria-label={t(`Switch to ${otherEn}`, `切換到${otherZh}`)}
+                title={t(`Switch to ${otherEn}`, `切換到${otherZh}`)}
+                className={`${BTN_TOOL} !px-2 ${BTN_INVERT}`}
+              >
+                <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>{otherIcon}</span>
+              </button>
+              {/* 圖例（狀態篩選）收著，這顆展開；有篩選時標粉點，收著也看得出來。狀態篩選只有清單有 */}
               {view === 'list' && (
               <button
                 type="button"
                 onClick={() => setLegendOpen(o => !o)}
                 aria-expanded={legendOpen}
-                className={`lg:hidden ${BTN_TOOL} ${legendOpen ? '!bg-white !text-black cursor-pointer' : BTN_INVERT}`}
+                aria-label={t('Filter by status', '狀態篩選')}
+                title={t('Filter by status', '狀態篩選')}
+                className={`relative ${BTN_TOOL} !px-2 ${legendOpen ? '!bg-white !text-black cursor-pointer' : BTN_INVERT}`}
               >
                 <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>filter_list</span>
-                {t('Status', '狀態')}
-                {!legendOpen && statusFilters.size < 3 && <span className="w-2 h-2 rounded-full bg-pink" />}
+                {!legendOpen && statusFilters.size < 3 && <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-pink" />}
               </button>
               )}
             </div>
 
             {/* 下方區塊：分類 Filter + Legend */}
-            <div className="flex-1 flex flex-col overflow-y-auto gap-6 max-lg:mt-3 max-lg:gap-0">
-              {/* 分類 Filter - 頂部：膠囊選單（同空間頁／Profile），inline-flex＝各項同寬 */}
-              <nav className="inline-flex flex-col gap-1 flex-shrink-0 self-start max-lg:flex-row max-lg:self-stretch max-lg:overflow-x-auto">
+            <div className="flex-1 flex flex-col overflow-y-auto gap-6 max-lg:mt-6 max-lg:gap-0 max-lg:overflow-visible">
+              {/* 分類 Filter - 頂部：膠囊選單（同空間頁／Profile），inline-flex＝各項同寬。
+                  lg 以下橫排、左右捲：負邊距伸到螢幕邊（不被 container 的左右邊距切掉），padding 讓第一顆仍對齊內容；
+                  點了的那顆捲到畫面中間（桌機直排本來就看得到，不會動） */}
+              <nav className="inline-flex flex-col gap-1 flex-shrink-0 self-start max-lg:flex-row max-lg:self-stretch max-lg:overflow-x-auto max-lg:-mx-[var(--gutter)] max-lg:px-[var(--gutter)]">
                 {categories.map((category) => (
                   <button
                     key={category.en}
-                    onClick={() => setSelectedCategory(category.zh)}
+                    onClick={(e) => {
+                      setSelectedCategory(category.zh)
+                      e.currentTarget.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' })
+                    }}
                     className={`${navItemCls(selectedCategory === category.zh)} max-lg:shrink-0 max-lg:whitespace-nowrap`}
                   >
                     <span className="material-symbols-outlined flex-shrink-0" style={{ fontSize: '20px' }}>
@@ -188,11 +212,11 @@ const EquipmentPage: React.FC = () => {
 
           {/* 右側欄位：80% - 可滾動；右上角（清單表頭上方的留白）放清單／現況切換 */}
           <div className="w-[80%] max-lg:w-full min-w-0 flex-1 relative flex flex-col overflow-hidden">
-            <div className="absolute top-3 right-0 z-10 max-lg:hidden">{viewToggle(false)}</div>
+            <div className="absolute top-3 right-0 z-10 max-lg:hidden">{viewToggle}</div>
             <div className="flex-1 min-h-0 overflow-y-auto">
               {view === 'list'
-                ? <EquipmentGrid selectedCategory={selectedCategory} statusFilters={statusFilters} />
-                : <EquipmentStatus selectedCategory={selectedCategory} />}
+                ? <EquipmentGrid selectedCategory={selectedCategory} statusFilters={statusFilters} search={search} />
+                : <EquipmentStatus selectedCategory={selectedCategory} search={search} />}
             </div>
           </div>
         </div>

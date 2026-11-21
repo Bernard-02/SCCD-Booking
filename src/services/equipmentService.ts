@@ -107,7 +107,8 @@ export const loadBundles = (): Promise<Bundle[]> => {
     bundlesPromise = Promise.all([
       supabase
         .from('equipment_bundles')
-        .select('id, name, deposit, equipment_bundle_items(equipment_id, quantity)')
+        // select('*')：image_url 欄位的 SQL（bundle-images.sql）沒執行時也不會整個讀取失敗（同 adminService.listBundlesAdmin）
+        .select('*, equipment_bundle_items(equipment_id, quantity)')
         .order('created_at'),
       supabase.from('equipment').select('id, name, deposit')
     ]).then(([{ data, error }, equipment]) => {
@@ -116,7 +117,8 @@ export const loadBundles = (): Promise<Bundle[]> => {
         id: b.id,
         name: b.name,
         deposit: b.deposit,
-        items: (b.equipment_bundle_items ?? []).map(i => ({ equipmentId: i.equipment_id, quantity: i.quantity }))
+        image: b.image_url ? imageSrc(b.image_url) : undefined,
+        items: ((b.equipment_bundle_items ?? []) as { equipment_id: string; quantity: number }[]).map(i => ({ equipmentId: i.equipment_id, quantity: i.quantity }))
       }))
       const samePair = (a: Bundle, b: Bundle) =>
         a.items.length === 2 && a.items.every(c => c.quantity === 1 && b.items.some(p => p.equipmentId === c.equipmentId))

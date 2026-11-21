@@ -23,7 +23,7 @@ const shiftDays = (key: string, n: number) => {
   return toDateKey(d)
 }
 
-const EquipmentStatus: React.FC<{ selectedCategory: string }> = ({ selectedCategory }) => {
+const EquipmentStatus: React.FC<{ selectedCategory: string; search?: string }> = ({ selectedCategory, search = '' }) => {
   const t = useT()
   const itemName = useItemName()
   const equipmentData = useEquipmentData()
@@ -45,13 +45,15 @@ const EquipmentStatus: React.FC<{ selectedCategory: string }> = ({ selectedCateg
     return () => { alive = false }
   }, [days])
 
-  // 分類同清單：全部／各分類／收藏
+  // 分類、搜尋同清單：全部／各分類／收藏，名稱有搜尋的字就算
   const rows = useMemo(() => {
     const bookmarked = new Set(bookmarkStore.getAllBookmarks())
+    const q = search.trim().toLowerCase()
     return Object.values(equipmentData).filter(e =>
-      selectedCategory === '全部' || (selectedCategory === '收藏' ? bookmarked.has(e.id) : e.category === selectedCategory)
+      (selectedCategory === '全部' || (selectedCategory === '收藏' ? bookmarked.has(e.id) : e.category === selectedCategory)) &&
+      (!q || [e.name, itemName(e.id, e.name)].some(n => n.toLowerCase().includes(q)))
     )
-  }, [equipmentData, selectedCategory, bookmarkStore])
+  }, [equipmentData, selectedCategory, bookmarkStore, search, itemName])
 
   const navBtn = `${BTN_TOOL} ${BTN_INVERT}`
   // 第一欄（設備名稱）橫向捲動時釘在左邊；表頭釘在上面

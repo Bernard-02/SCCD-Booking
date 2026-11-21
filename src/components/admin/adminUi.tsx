@@ -373,7 +373,7 @@ export function Select<V extends string | number>({
   searchPlaceholder = '搜尋', emptyText = '找不到符合的項目', className = '', size = 'sm', 'aria-label': ariaLabel
 }: {
   value: V
-  /** xs＝卡片列裡的小下拉（設備卡「單個／整組」）：高 28、12px 字；預設 sm＝高 36、14px 字（同輸入框） */
+  /** xs＝卡片列裡的小下拉（後台訂單頁）：高 28、12px 字；預設 sm＝高 36、14px 字（同輸入框） */
   size?: 'xs' | 'sm'
   /** 顯示在選中文字左邊的 Material icon（工具列篩選用，如 category） */
   icon?: string

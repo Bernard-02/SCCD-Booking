@@ -7,6 +7,7 @@ export interface Bundle {
   id: string
   name: string
   deposit: number // 一組的押金
+  image?: string // 後台上傳的組合圖片（型錄的組合那一列用；沒有就借第一個零件的圖）
   items: { equipmentId: string; quantity: number }[] // 一組需要的品項與數量
 }
 
