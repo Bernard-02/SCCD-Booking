@@ -19,7 +19,7 @@ src/
   main.tsx                      # 入口，全量載入舊 css/*.css
   pages/                        # 各個頁面（前台 Equipment／Space／RentalList…、後台 Admin*Page）
   components/
-    layouts/                    # Header、Footer、MainLayout
+    layouts/                    # Header、Footer、BottomNav（手機底部分頁列）、MainLayout
     equipment/                  # 實際使用的 EquipmentCard / EquipmentGrid
     cart/                       # CartList、DateEditDialog
     common/                     # Toast、ConfirmDialog、BookingDetailsDialog
@@ -69,13 +69,15 @@ npm test           # vitest 單元測試（timeUtils／gradeUtils／useCart／us
 - **登入狀態**：`localStorage.sccd_login_data`（記住我）或 `sessionStorage.sccd_login_data`（僅此次）；
   Supabase 憑證（`sb-*`）也跟著放同一邊（`services/supabase.ts` 自訂 storage＋`persistAuth`），沒勾記住我關分頁即真的登出。
   裡面的學生資料是登入當下的快照：開 app 時背景重讀一次（`authService.fetchMyProfile`），自己改了資料（手機）用 `AuthContext.updateUser` 寫回去，不要另存一份 state（2026-11-14）。
-  **Google 登入一律記住、不顯示勾選**（2026-11-10：瀏覽器的 Google 帳號一直登入著，關分頁登出擋不住下一個人一鍵登入）；記住我只在學號密碼表單
+  **Google 登入不記住**（2026-11-21 Bernard 改，原本一律記住）：每次開站自己按一下 Google 鈕——開站自動跳進去他覺得怪，按一下也很快。
+  登入只存在那個分頁（sessionStorage）：關掉分頁就登出，重新整理、同一個分頁裡換頁不會。之前記在 localStorage 的 Google 登入由 `authStorage.isLoginExpired` 當作過期清掉。
+  記住我只在學號密碼表單（預設不勾；要不要連這個也拿掉，Bernard 還沒說）
 - **過期**：閒置效期 30 天——每次開 app 把 `loginTime` 續成現在，`loginTime + expiresIn < now` 才過期，過期連 Supabase 一起登出；
   app 資料在但 Supabase 憑證已沒了也視為登出。**admin 例外**（2026-11-06，後台在學會共用電腦上用）：登入起算固定 12 小時、不續期，分頁開著也會到期
   （`authStorage.isLoginExpired`＋`AdminLayout` 每分鐘檢查，導回 `/?expired=1` 顯示提示）；真正的防線在 `user_role()`（`supabase/admin-session-limit.sql`，看 `auth.sessions.created_at`）。
   **後台 2FA**（2026-11-07 先關閉：`AdminRoute` 的 `MFA_ENABLED`＋`supabase/admin-session-limit.sql` 的 aal 那行，上線前決定要不要開回來，見 roadmap）：帳密或 Google 登入後由 `AdminRoute` 的 `components/admin/MfaGate` 接手（Supabase TOTP，免費；第一次顯示 QR 綁定，之後輸入 6 位數驗證碼），`user_role()` 要求 JWT `aal2`，只過第一步拿不到後台權限。
   **後台分權**（2026-11-08）：最高權限＝`role=admin`（`sccdsa`），整個後台；學會成員＝會員管理標「系學會」（`staff_members`，`students.role` 仍是 student，借東西的規則照舊）用自己的帳號，只能用側欄「值班」（訂單、A5F 編號區、通知），不限同時登入的裝置數。
-  判斷都在 `supabase/operator-access.sql`：`backend_access()`（admin／operator／expired／none，學會成員同樣登入滿 12 小時失效）、值班 RPC 開頭的 `operator_handler`（學會成員的經手人強制記本人）、值班頁讀資料走 `operator_*` RPC。**不要為了值班頁開 `orders`／`students` 的 RLS**：`fetchMyOrders` 靠 RLS 篩，開了學會成員自己的訂單頁會撈到所有人的單。前端 `AdminRoute`（`AdminOnly` 包營業時間、文字內容）與 `AdminLayout` 依 `role` 隱藏，學會成員從 Profile 左選單「後台」進來。
+  判斷都在 `supabase/operator-access.sql`：`backend_access()`（admin／operator／expired／none，學會成員同樣登入滿 12 小時失效）、值班 RPC 開頭的 `operator_handler`（學會成員的經手人強制記本人）、值班頁讀資料走 `operator_*` RPC。**不要為了值班頁開 `orders`／`students` 的 RLS**：`fetchMyOrders` 靠 RLS 篩，開了學會成員自己的訂單頁會撈到所有人的單。前端 `AdminRoute`（`AdminOnly` 包營業時間、文字內容）與 `AdminLayout` 依 `role` 隱藏，學會成員從 Profile 左選單「後台」進來（手機在「我的」分頁最下面）。
   **學會成員看得到設備／空間／會員管理但不能改**（2026-11-14，側欄「查看」）：各頁用 `canEdit`（role=admin）藏掉新增、選取、開關、修改；會員資料走 `operator_members` RPC（`supabase/sa-feedback-2026-11.sql`），寫入照舊只有 admin 的 RLS。
   登出用 `scope: 'local'` 只登出這台。後台帳號改用學會 Gmail 登入、換屆交接見 `docs/google-login-setup.md`
 - **登入實作**（2026-10-24 改學校 Google 帳號）：登入頁的 Google 鈕是 Google 自己畫的（`authService.renderGoogleButton`，2026-11-10 改，樣式只能用 Google 給的選項）→
@@ -86,6 +88,13 @@ npm test           # vitest 單元測試（timeUtils／gradeUtils／useCart／us
   Supabase 已開 Google provider、接上 OAuth 用戶端（2026-11-10 確認），**還沒用真實帳號實測**（docs/google-login-setup.md「E. 測試」）。LINE／IG 內建瀏覽器會被 Google 擋，登入頁會提示。
   舊的 mock 登入已移除，認證共用型別留在 `utils/authTypes.ts`
 - **保護路由**：目前僅 `/profile` 包在 `ProtectedRoute` 中，其他路由都是公開的
+- **登入後一律進首頁（型錄）**（2026-11-19 定）：不回到上次停的頁面，`ProtectedRoute` 導去登入頁不帶 `redirect_url`。
+  還會帶的只有訪客按加入清單（`useCart.loginPath`，登入後回原頁還原選取）與後台到期（回 `/admin/orders`）
+- **登入頁手機版面**（2026-11-19）：外框 `min-h-dvh`（不用 `min-h-screen`：手機的 100vh 含被網址列擋住的部分，置中的內容底部會被切），
+  手機間距收緊、工作室／攝影棚連結並排只留 icon；375×553（iPhone SE 的 Safari 可視範圍）學號密碼表單一頁放得下，再矮才捲動。桌機照舊
+- **登入頁的「登入中…」**（2026-11-20）：確認還在的登入時（同一個分頁重新整理到登入頁、或學號密碼勾了記住我；`AuthContext.isLoading`，最久 4 秒）、已登入正要跳走、
+  選完 Google 帳號等後端回應時，`HomePage` 整頁只顯示站名＋「登入中…」，不顯示表單（不然會以為還要再按一次）；失敗才回表單。學號密碼表單留在原頁，登入鈕改字。
+  `isLoading` 的初值看有沒有記住的登入（沒有就直接是 false），訪客開登入頁不會閃一下「登入中…」
 
 ## Storage Key 對照
 
@@ -104,7 +113,7 @@ npm test           # vitest 單元測試（timeUtils／gradeUtils／useCart／us
 
 ## 日期選擇邏輯
 
-`DateSelectionContext` 同時管理「設備日期」與「空間日期」，各自又有 `littleDates`（小量）與 `massDates`（大量）兩組。`bookingType` 可為 `little`、`mass-personal`、`mass-group`。超過 24 小時未送單會自動清除過期的日期選擇。
+`DateSelectionContext` 同時管理「設備日期」與「空間日期」，各自又有 `littleDates`（小量）與 `massDates`（大量）兩組。`bookingType` 可為 `little`、`mass-personal`、`mass-group`。超過 24 小時未送單會自動清除過期的日期選擇；起租日過了會自動推到今天（大量設備最早今天＋3 天，比這早才推，2026-11-20 修：原本選得比較晚也會被改成今天＋3 天）。購物車裡已有這一類的單時都不動，見「日期列跟著購物車裡的單」。
 
 ## 租借規則（改租借邏輯前必讀）
 
@@ -118,13 +127,14 @@ npm test           # vitest 單元測試（timeUtils／gradeUtils／useCart／us
 
 **改後端注意**：規則把關（庫存互斥、空間衝突、押金、流水號、會費、一類別一張）都在 `submit_orders` RPC 的 transaction 內，前端檢查只是 UX；動資料表結構（含改名）前先全域搜尋引用。plpgsql 的 `if` 條件裡 `case` 要加括號，不然第一個 `then` 會被當成 if 的 then。剩餘階段（管理後台 → 規則補完 → 品質 → 手機版 → 部署）與任務清單在 **`docs/roadmap.md`**。摘要：
 
-- **階段 2 管理後台**：進行中。自建 `/admin`（`AdminLayout` 側欄兩組〔小字組名＋icon 膠囊，同前台 Profile；後台只有中文；左上「SCCDSA／Booking 後台」兩行＋今天日期，與各頁標題同高（pt-10，不跟前台 Header 對齊）〕：值班＝訂單（上方各狀態數量，原總覽 2026-10-24 拿掉）／A5F 編號區（原名空間地圖，教室不列）／通知（2026-11-02 從左上鈴鐺改成獨立頁 `/admin/notifications`：清單由 AdminLayout 抓、Outlet context 傳入，標題右「全部已讀」鈕；側欄 icon 有未讀粉紅點）；設定＝設備管理／空間管理／會員管理〔含系學會＝經手人名單〕／文字內容〔2026-11-02 加、11-03 段落化：使用教學／系學會＝段落清單拖曳排序＋右側滑入面板改標題與積木（`site_sections` 表，`supabase/site-sections.sql`，整頁一次儲存）；關於／聯絡方式／延期規則仍是固定欄位（`site_content`），清空＝回內建〕／營業時間〔2026-10-26 改版：左「假期 & 休息日」月曆整合休息日／法定假日（自動匯入）／寒暑假封鎖，點日期開小視窗新增或刪除；右值班時間表 週一～五 × 午班／晚班、每格 1～5 位系學會（還沒啟用的也能排，`supabase/pending-staff.sql`），編輯→確定一次寫入；規則見 docs/admin-hours.md〕）已上線——訂單全覽、收押金、整單歸還＋罰款、值班經手人追溯、公休日／封鎖維護皆完成；代客延期、拆單、代取消、助教直借、畢業生停用亦已完成（清單見 roadmap.md；手動建單 2026-10-04 定案不做）。admin 帳號學號 `sccdsa`。
+- **上線目標 2026-12-31**（2026-11-14 定）：上線前剩下的事與時程（草案）在 roadmap.md 最上面「上線倒數」——版面調整（多數要等 Bernard 說怎麼改）、實測與驗收、上線設定與正式資料；做完一項回去勾那一節。
+- **階段 2 管理後台**：功能已完成，剩版面調整。自建 `/admin`（`AdminLayout` 側欄兩組〔小字組名＋icon 膠囊，同前台 Profile；後台只有中文；左上「SCCDSA／Booking 後台」兩行＋今天日期，與各頁標題同高（pt-10，不跟前台 Header 對齊）〕：值班＝訂單（上方各狀態數量，原總覽 2026-10-24 拿掉）／A5F 編號區（原名空間地圖，教室不列）／通知（2026-11-02 從左上鈴鐺改成獨立頁 `/admin/notifications`：清單由 AdminLayout 抓、Outlet context 傳入，標題右「全部已讀」鈕；側欄 icon 有未讀粉紅點）；設定＝設備管理／空間管理／會員管理〔含系學會＝經手人名單〕／文字內容〔2026-11-02 加、11-03 段落化：使用教學／系學會＝段落清單拖曳排序＋右側滑入面板改標題與積木（`site_sections` 表，`supabase/site-sections.sql`，整頁一次儲存）；關於／聯絡方式／延期規則仍是固定欄位（`site_content`），清空＝回內建〕／營業時間〔2026-10-26 改版：左「假期 & 休息日」月曆整合休息日／法定假日（自動匯入）／寒暑假封鎖，點日期開小視窗新增或刪除；右值班時間表 週一～五 × 午班／晚班、每格 1～5 位系學會（還沒啟用的也能排，`supabase/pending-staff.sql`），編輯→確定一次寫入；規則見 docs/admin-hours.md〕）已上線——訂單全覽、收押金、整單歸還＋罰款、值班經手人追溯、公休日／封鎖維護皆完成；代客延期、拆單、代取消、助教直借、畢業生停用亦已完成（清單見 roadmap.md；手動建單 2026-10-04 定案不做）。admin 帳號學號 `sccdsa`。
   後台通知（2026-11-02）：學生送單／改品項／延期／取消由 `orders` trigger 發給 admin（`supabase/admin-notifications.sql`），
   側欄鈴鐺（`NotificationPanel` 與前台共用）點一則跳 `/admin/orders?student=學號`。
 - **階段 3 規則補完**：已完成。2026-11-07 落地學會決議（`supabase/rules-2026-11.sql`，執行順序在檔頭）：起租日最遠 30 天、一類別一張、設備天數依年級（大五大六）、已繳未取件自動取消＋退押金、公休改取件日、公休分時段、老師名義與證明檔（私有 bucket `proofs`）、系學會費、罰款由學會填、F 區。grade 慣例見 rental-rules.md「年級限制」。
 - **階段 4 品質**：測試已有基礎（vitest：`timeUtils`／`useCart`／`useCartValidation`，`npm test`）；tech debt、零散 TODO 仍在。
 - **訂單生命週期**：情境 1／6／7（逾時取消、逾期標記罰款、停權）已定案實作——pg_cron 三排程，見 `docs/order-lifecycle.md`。公休集合（`fetchClosedDates`）裡，整天＝日期、只休一班＝`日期:noon`／`日期:evening`（`timeUtils.closedKey`）。
-- **2026-11-14 學會實測後的調整**（清單與未定事項在 roadmap.md 階段 1.5；SQL `supabase/sa-feedback-2026-11.sql`，執行順序在檔頭，Bernard 2026-11-14 已執行；之後加的「雷切機兩班押金內建」「通知點一則已讀」「雷切機撞到休息」要再貼一次：`equipment-bundles.sql` → 這支 → `orders-rpc.sql`）：
+- **2026-11-14 學會實測後的調整**（清單與未定事項在 roadmap.md 階段 1.5；SQL `supabase/sa-feedback-2026-11.sql`，執行順序在檔頭，Bernard 2026-11-14 已執行；之後加的「雷切機兩班押金內建」「通知點一則已讀」「雷切機撞到休息」＝`equipment-bundles.sql` → 這支 → `orders-rpc.sql`，2026-11-19 確認已貼）：
   延期改申請制（學生送 `orders.extend_request`，學會在訂單頁「通過延期」才真的延／拆子單，沒確認照原歸還日）；學生可自己取消還沒繳押金的單（`cancel_my_order`）；
   收押金與取件一律分兩步、各選經手人（小量單也會經過「已繳待取件」，收完押金接著跳取件確認框；沒取件的自動取消只限有預選取件時段的大量設備），收罰款也記經手人；沒留手機不能送單；清單頁送出前跳確認框；
   清單裡被別人先借走的空間標出來並鎖住送出鈕；訂單頁「清除已完成」＝封存（`orders.archived_at`，不刪資料：單號流水靠當年度筆數算，刪了會撞號）；
@@ -135,6 +145,8 @@ npm test           # vitest 單元測試（timeUtils／gradeUtils／useCart／us
   `timeUtils.minEndDate`／`periodExpired`，選日期（`DatePickerBar`、`DateEditDialog`）、`useCart.addToCart`、清單頁的「已過期」、`submit_orders` 都看它。規則見 rental-rules.md §2。
 - **設備頁的「清單／現況」切換**（2026-11-14，前台）：現況＝`components/equipment/EquipmentStatus`，一列一個設備、一欄一天（兩週一頁），格子是當天還能借幾個（橘＝部分借出、粉＝借完），
   用現成的 `equipment_reserved_daily`（只有數量）。**不顯示誰借走**：前台連訪客都看得到，要顯示得另開 RPC，等 Bernard 決定給誰看。版面是第一版，他會再說怎麼調。後台沒有現況頁。
+- **設備清單：單個、組合分開借**（2026-11-15，前台）：每個組合自己一列（`EquipmentGrid` 的 `bundleRows`，列的 id＝組合 id，排在單件前面、標「組合」chip、數量＝組數），
+  單件那幾列沒有「單個／整組」下拉；單個加入組合內的設備時照舊跳「要整組借嗎？」。組合排哪裡、要不要另開分類是第一版，Bernard 還沒看過。規則見 rental-rules.md §3.1。
 - **分時段的設備（雷切機）**（2026-11-14）：只能在營業時間用，借午班、晚班或兩班。資料是兩個設備「雷切機（午班）」「雷切機（晚班）」各 1 台（佔用各算各的），
   型錄把**名稱結尾（午班）／（晚班）、其餘相同**的一對併成一張卡片（`EquipmentGrid` 的 `shiftGroups`），按加入清單開選時段的視窗（`components/equipment/ShiftDialog`）：
   一天一列、午班／晚班各一格，可以跨天、每天選不同的班。選的日子存在品項的 `days`（`CartItem.days`／`order_items.days`，null＝整段），**只佔那幾天**——
@@ -143,7 +155,8 @@ npm test           # vitest 單元測試（timeUtils／gradeUtils／useCart／us
   那一班沒開的日子（週六日、公休整天、只休那一班）借不到，今天已經結束的班也不能借（午班 13:00、晚班 19:00：`timeUtils.SHIFT_END`／`shiftPassed`，
   時間另外寫死在 `AdminHoursPage` 的 `SHIFTS` 與 `submit_orders`，要改三處一起改）：視窗裡那一格不能點（`slotState`），`submit_orders` 再擋一次。「修改訂單」還不能加雷切機（roadmap）。
   改名時結尾的（午班）／（晚班）和「雷切」（一年級上傳證明靠它認）要留著。規則見 rental-rules.md §9。
-  SQL（2026-11-14 加 `days`，**還沒貼**）：`orders-rpc.sql` → `partial-availability.sql` → `partial-extend.sql` → `admin-actions.sql`。
+  SQL（2026-11-14 加 `days`）：`orders-rpc.sql` → `partial-availability.sql` → `partial-extend.sql` → `admin-actions.sql`。Bernard 2026-11-19 說都貼了；
+  `order_items.days` 欄位確認在，後三支只改函式內容、從外面驗不到，登入走雷切機流程時確認（細節見 roadmap.md「上線倒數」第 1 節）。
 - **部分時段可借用**（2026-11-02）：設備卡（含整組，看零件逐日）／地圖格／教室依「你選的區間逐日夠不夠」分綠／橘／粉（設備看卡片上填的數量，最好的一天可借幾件＝數量上限；同類型有未歸還單時日期列會清掉已存的日期），橘的點加入開 `components/common/PartialDialog`
   選一段（依日期順序、預設第一段），該類日期改成那段、清單同類品項一起改（同類型限一單，不開第二張）。SQL：`partial-availability.sql`（兩支逐日 RPC；沒執行時前端自動退回整段判定）。
 - **階段 5 RWD 與手機版**：前台 RWD 與手機版面 2026-11-06 完成（Equipment／Space／RentalList／Profile、導覽、日期列、地圖格子清單），待實機驗收；後台 2026-11-10 補基礎 RWD（只防破版，不另做手機版面），待人工確認。標準見下方「手機版（RWD）標準」，清單見 roadmap.md。
@@ -159,9 +172,66 @@ npm test           # vitest 單元測試（timeUtils／gradeUtils／useCart／us
 - **清單列**：`EquipmentGrid`／`ClassroomList` 用 `card:` 變體（`src/index.css`，容器 < 940px 改卡片），看容器寬不看視窗。父層要有 `@container`，且不要放在含 `fixed` 子元素（全螢幕圖片）的外層，container 會變成 fixed 的定位基準。
 - **模式**：優先用響應式 class 寫成單份 JSX（參考 `HomePage` 登入頁）。差太多的區塊才用「同頁兩份 JSX」——桌機 `hidden md:block`／`md:flex`、手機 `md:hidden`（參考 `BookingResourcesPage`）；`hidden` 只是 CSS 隱藏，兩份都會 mount，自己抓資料的元件（如 `EquipmentGrid`）不要用這招，改用 `matchMedia` 只 mount 一份。
 - **字級**（2026-11-06 定）：手機另有一組字級，在 `src/index.css` 的 `@media` 覆寫 token（18／20／24／28／40），主要內文 `text-sm` 手機 14px（2026-11-11 改，與 `text-xs` 同），12 不動；元件照寫 `text-*` 就好，排版真的塞不下才加 `max-md:text-*`。手機輸入框固定 16px，否則 iOS 聚焦會放大整頁。
-- **收合**（2026-11-06 定）：桌機一次呈現、手機可收起的內容用 `Collapse` 的 `below="md"`／`"lg"`（純 CSS，以上永遠展開）。目前有圖例（標題列「狀態」鈕）、使用教學段落、日期列（選完日期自動收，只留起訖日與類型）；設備卡片用 `card:` 變體收合，一次展開一張，收著仍可直接加入清單。**警示、缺貨與送出條件不收**，學生要看得到為什麼不能送出。
-- **日曆**：`Calendar` 內部用 `hooks/useIsMobile`，手機自動單月，呼叫端不用傳 prop。排列差異用 CSS 就好，`useIsMobile` 只給渲染內容不同的地方。
+- **收合**（2026-11-06 定）：桌機一次呈現、手機可收起的內容用 `Collapse` 的 `below="md"`／`"lg"`（純 CSS，以上永遠展開）。目前有圖例（設備頁在搜尋列右邊的篩選鈕、空間頁在標題列「狀態」鈕）、使用教學段落；日期列 `lg` 以下預設收著（自己一套，見下面「手機日期列」）；設備卡片不收合，其餘欄位在明細面板（見下面「設備頁手機版面」）。**警示、缺貨與送出條件不收**，學生要看得到為什麼不能送出
+  （例外：清單頁 `lg` 以下收在「完成額外資訊」那一條裡，沒完成時那一條是黃的，見下面「清單頁手機版面」）。
+  圓圈線寬一律 2px（`.custom-checkbox` 全站、清單頁的 `StatusCircle`）＝Material icon 的線寬，擺在 icon 旁邊才不會顯得細。
+- **日曆**：`Calendar` 內部用 `hooks/useIsMobile`，手機自動單月，呼叫端不用傳 prop。排列差異用 CSS 就好，`useIsMobile` 只給渲染內容不同的地方（其他斷點用同檔的 `useMedia(query)`）。
+  例外：`lg` 以下日期列的整頁日曆用 `variant="scroll"`（本月起三個月直排往下捲、沒有翻月箭頭、星期列黏在頂）；購物車的 `DateEditDialog` 手機仍是單月翻頁。
 - **觸控**：hover-only 的互動（tooltip、hover 預覽）必須有觸控替代；可點擊目標最小 44×44px，icon 鈕接 `TAP`（`components/common/btn.ts`，撐大點擊範圍但版面不變）。A5F 地圖格子手機上點不到（玻璃牆最窄 2.4px），`lg` 以下由 `SpacePage` 的格子清單代替，雙指縮放用瀏覽器原生。
+- **加到主畫面**（2026-11-19，手機往 app 方向走的第一步）：`public/manifest.webmanifest`＋`public/Icons`（佔位圖，等 Bernard 出圖；路徑大寫 I，Vercel 分大小寫）＋`index.html` 的幾行 meta。
+  不做 service worker、推播。瀏海／底部橫條沒有另外處理：沒開 `viewport-fit=cover`，iOS 自己留白，顏色＝`body` 的黑底（`src/index.css`）。
+  **還沒實機測**（iPhone 主畫面模式的 Google 登入可能傳不回來），測項在 roadmap。
+- **手機底部分頁列**（2026-11-19，`components/layouts/BottomNav`，第一版、Bernard 還沒看過）：`md` 以下 `Footer` 整個換成它（`useIsMobile` 只掛一份），
+  五格＝空間／設備／清單／訂單／我的（2026-11-21 Bernard：原本的「首頁」拆成空間、設備兩格，不用每次進型錄再選），順序照租借流程；
+  **手機沒有型錄頁**：`/catalog` 在手機轉去 `/space`（`BookingResourcesPage`，登入後、訪客模式、返回鈕的落點都經過它），桌機照舊。選中白字＋實心 icon、未選中灰字。高度 68px（上面 16px 是跟頁面內容的間距，Bernard 看過後從 8px 加大）。
+  訂單、我的是 `ProfilePage` 的兩個分頁，分頁放網址：`/profile`＝訂單、`/profile?tab=me`＝個人資料（桌機左選單也改寫網址）；手機沒有左選單，
+  手機的「我的」（2026-11-20 Bernard 定）：最上面帳號狀態與說明置中，下面一串選單（`components/profile/MobileSettings`，不畫線）＝個人資料／語言／其他連結／（學會成員才有的後台）／登出；
+  前三個點進內頁，內頁放網址 `?tab=me&view=info｜lang｜links`（手機返回鍵回得來），Header 只有左邊的返回箭頭、內頁標題在箭頭下面一列（`Header` 的 `ME_VIEWS`，標題由 `ProfilePage` 畫），
+  進出同通知頁整頁推進來（`pageSlide`；Header 的 `pageReady` 因此也看 `search`）。個人資料內頁＝原本的欄位直排、每項間距 24px；語言內頁選中文／English；其他連結內頁三個外部連結。
+  帳號狀態與欄位是同一個 `ProfileDataSection`（`part` 決定畫哪一塊，用 `hidden` 藏、一直掛著，進出內頁不重抓訂單）。桌機照舊：一頁、左選單、語言與連結在 Footer。手機 Header 沒有 Cart（在分頁列）。
+  訂單／我的沒登入照舊由 `ProtectedRoute` 導去登入；清單頁訪客看得到（空的＋「登入以開始租借」）。
+  通知頁亮著的是「我的」（鈴鐺只在那裡）。icon 20px、與文字間距 6px（2026-11-20）。
+- **手機通知**（2026-11-20，Bernard 定）：鈴鐺只在「我的」的 Header 右邊，其他頁（含通知頁本身）沒有。點了**整頁**（連 Header）從右邊蓋在「我的」上面，
+  通知頁 Header 的返回箭頭＝整頁往右退出去，底部分頁列不動——`utils/pageSlide`（瀏覽器原生 View Transitions，Chrome 111／Safari 18 起，沒有的直接換頁；
+  動畫在 `css/animations.css`；等新頁的 `Header` 掛上來才開始動，1 秒沒等到就不播；有單元測試）。`Header` 把已經抓到的清單用 router state 帶過去，滑進來時就有內容。
+  手機的返回手勢／瀏覽器上一頁沒有這個動畫。
+  **電腦 DevTools 模擬手機（有設 DPR 的機型）看會「閃一下」**：動畫期間前一頁是瀏覽器拍的快照，模擬 DPR 時快照是用螢幕真正的解析度拍再放大，字會糊 0.3 秒；
+  真正的 DPR 下快照跟原畫面逐像素相同（2026-11-20 量過 1／1.5／2 倍；iPhone 沒測）。要不要為了模擬器也乾淨而換做法（兩頁都用真的畫面疊），等 Bernard。
+  **其他頁看不到有沒有未讀**——要不要在「我的」那格加未讀點，等 Bernard。
+- **手機 Header**（2026-11-19，Bernard 定）：`md` 以下不放站名——左 這一頁的標題（2026-11-21 從中間改靠左；`Header` 的 `MOBILE_TITLES`，看網址：空間／設備／清單／訂單／我的／通知）、
+  右 Info＋通知鈴（鈴只在「我的」，見上一條；Info 移到右邊是我配合標題靠左排的，Bernard 還沒看過）。
+  點進去的內頁（`subPage`＝通知、「我的」的內頁）Header 只有左邊的返回箭頭、右邊沒有 icon，**標題在箭頭下面一列靠左**（2026-11-21 Bernard；
+  頁面自己的 `h1`：`NotificationsPage`、`ProfilePage` 的內頁），所以每一頁的標題左緣都在 16px；標題到下面第一行字一律 24px（清單／列自己有上距的，`h1` 的 `mb` 扣掉）。
+  空間／設備是底部分頁，沒有返回箭頭。五個分頁頁面自己的標題與 `BackButton` 加 `max-md:hidden`（新的分頁照做，並把標題加進 `MOBILE_TITLES`；新的內頁則是自己畫 `h1`）。
+- **手機日期列**（2026-11-19，Bernard 定；`DatePickerBar` 的 `compact`＝`lg` 以下，用 `useMedia` 只畫一種版面）：預設收著一列（起訖日＋類型 chip＋編輯鈕）→
+  按了展開（類型＋已選日期／起訖日／確定）→ 再點起訖日才開整頁日曆（右上重置、三個月往下捲），日曆裡選的是暫存（`draft`），**按確定才寫入**、關掉不寫入。
+  類型與已選日期是點了就套用，展開那塊的「確定」只是收起。桌機（`lg` 以上）照舊：點起租日往上展開雙月日曆、選完歸還日自動收。
+- **日期列跟著購物車裡的單**（2026-11-20，Bernard 定；設備、空間、桌機、手機都一樣）：一類一次只有一張單，東西加進購物車之後日期就不是自己選的——
+  購物車裡已有這一類還沒送出的單時，日期列的日期與類型就是那張單的，**過期的也照樣顯示**（黃字＋「已過期」，不清空、不自動換成今天），重置鈕停用。
+  點日期不開日曆：跳提示，確定後開 `DateEditDialog` 改**那張單**的日期（購物車裡這一類的東西一起改，日期列跟著換）；另一條路是到購物車清掉那張單。
+  過期的單加不進新東西（`useCart.checkBookingTypeConflict`，同時段也擋，提示先重選日期）。購物車沒有這一類的單才是自己選。
+  `DatePickerBar` 聽購物車的 storage 事件重讀；有未歸還訂單時不套（那邊會清空日期）。
+  `DateSelectionContext` 原本每分鐘會把過期的起租日推到今天，購物車有單時不推（`followsCart`），不然兩邊每分鐘互相蓋——Bernard 看到「購物車過期、設備頁卻是別的日期」就是這個。
+- **設備頁手機版面**（2026-11-19，Bernard 定，第一版）：`lg` 以下由上到下＝搜尋列（`adminUi` 的 `SearchBox`＋切換檢視一顆〔顯示的是點了會換過去的那個〕＋狀態篩選 icon 鈕；
+  搜尋比對名稱，清單、現況都吃，桌機沒有搜尋框）→ 分類膠囊（橫排左右捲，負邊距伸到螢幕邊、不被 `.container` 的左右邊距切掉；外層兩層 `max-lg:overflow-visible` 才不會被裁；
+  點了的那顆自動捲到畫面中間）→ 清單。三塊之間的間距 24px（2026-11-20 從 12px 加倍）。
+  卡片（`card:`）只列狀態、圖片、分類（全部／收藏時，排在名稱上面）、名稱、押金、總數量、加入鈕；點卡片或加入鈕從下往上滑出明細面板（`EquipmentGrid` 裡 portal 到 body，z 1500：在 Header 上、Toast 下），
+  由上到下＝把手、圖片、名稱（右邊收藏）、分類、押金、總數量、可借、待繳，最下面數量（− ＋ 有框）＋「加入清單」（先收面板再走 `handleAddToCart`，選段／選時段／整組的視窗照舊接著開）。
+  面板沒有 X、裡面不畫分隔線與外框（2026-11-20）：點把手、把手往下拉超過 80px、點面板外面、Esc 都會收起（只有把手那一條能拖）。
+  表格（桌機）照舊一列直接選數量加入。一列的數字集中在 `rowInfo(item)`、數量鈕在 `stepper()`，表格、卡片、面板共用；表格與卡片的加入鈕是兩顆、CSS 切換（卡片那顆 `after:inset-0` 撐滿整張卡片）。
+  空間頁還沒照這個改。
+- **清單頁手機版面**（2026-11-20，Bernard 定，同日調過第二輪）：底部（`lg` 以下，`RentalListPage` 的 `compact`，用 `useMedia`；桌機照舊是右欄）固定兩條，自己不留下邊距、最上面的橫線伸到螢幕兩邊（負邊距抵掉 `.container` 的左右邊距）——
+  上「完成額外資訊」（沒有外框：前面一個 icon＋字，還有沒完成的＝黃、都完成＝綠＋改字「額外資訊已完成」，箭頭維持白色；預設收著，點了往上展開：過期 → 填寫借用資訊 → 缺貨等其他），
+  下 選取／總押金（標籤在上、金額 16px 在下）／送出。**同意條款的勾選與 24 小時說明在送出後的確認視窗裡**（勾了才能按送出；桌機照舊在右欄勾）。
+  押金明細不另外列（每張單自己有金額）。「選取」從頁面上方搬到左下角（手機沒有上面那一列了）；選取模式那一條變成左「取消」、右「清除」（三樣並排 360px 放不下）。
+  選取只用來清除整張單，**送出一律整車送**。停權提示不收，固定在那一條上面。
+  清單（`md` 以下，`CartList` 的 `mobile`，用 `useIsMobile`）每張單：第一行 日期 ›（16px，這頁最大的字；點了照這個日期去設備／空間頁加東西，不能加時只是字、沒有 ›）＋借用資訊 icon 鈕（黃＝沒填、綠勾＝填了）＋展開鈕；
+  第二行 標籤（＋組合 chip）與這張單的押金；過期的再一條黃色改日期（左邊距同標籤 10px）；品項＝圖片、名稱／押金上下排、名稱右邊 − 數量 ＋（有框 36px，同設備頁明細面板）。
+  **品項列上沒有 ✕，往左滑露出刪除鈕**（`CartList` 的 `ItemRow`：原生橫向捲動＋scroll-snap，不寫手勢；桌機照舊 ✕）。
+  **左右滑只給品項列**：包住清單的捲動容器要寫 `overflow-x-hidden`——只寫 `overflow-y-auto` 時 x 也會變 auto，裡面有東西凸出去幾 px（撐大點擊範圍的 `after:-inset-1`）整個清單就會跟著左右晃。
+  手機預設全部展開（`expandedEquipment`／`expandedSpace` 在手機上記的是「收起來的」）。選取模式下第一行放不下，收掉 › 與借用資訊鈕，點日期＝選取這張單。
+- **過期的單整個鎖住**（2026-11-20，Bernard 定，桌機手機都一樣）：日期過期的單只能改日期（黃色那一條的鉛筆）或整張刪掉（選取 → 清除），裡面的品項不能動——
+  品項清單變淡＋`inert`（數量、✕、左滑、點圖放大都不作用，`CartList`），日期／押金／標籤照舊變灰，**展開鈕不變灰**（還能收起展開）。
 - **驗證寬度**：手機以 375px 為基準寬度檢查，後台以 1280px 為最窄桌面寬度，橫向都不得出現頁面級卷軸。自動截圖不要登入 `sccdsa` 開 `/admin`：2FA 未綁定時每次載入都會重建未驗證的 factor，後台版面由人工確認。
 
 ## 已知 Tech Debt
@@ -204,7 +274,9 @@ npm test           # vitest 單元測試（timeUtils／gradeUtils／useCart／us
   黑白＋四階灰 `gray-light`（輔助文字）／`gray-mid`（線、框、佔位）／`gray-dark`（灰鈕、chip、tooltip、選單 hover 底，2026-11-02 加，前後台灰鈕同這個）／`gray-darker`（面板底）；狀態色 `green`／`pink`（品牌粉）／`error`／`yellow`／`orange`／`cyan`，意義表在 token 註解。
   不寫 hex、不寫 `text-[#…]`；inline style 用 `var(--color-xxx)`。透明層只給疊在別的東西上的（表格列 hover、鈕上的計數徽章、遮罩），只有 `white/10`、`white/50`、`black/80`；鈕／chip 本身的底是「一個東西」，用 `gray-dark` 不用 `white/10`；地圖可借用＝`green/50`。
   有色底的 chip 一律黑字。舊 `css/colors.css` 與 `.text-gray-scale*` 已刪，`hover:text-white` 不用再加 `!`。
-- **頁面外框四邊一樣寬**（2026-11-11 定，前台）：`--gutter`（`css/common.css`，桌機 `max(1.2rem, 2vw)`、手機 1.5rem）＝`.container` 左右、Header 的 `mt`、Footer 的 `pb`；頁面 `main` 的上距寫 `pt-[calc(var(--gutter)+4rem)]`（手機 `+3rem`）留給 Header。後台 `AdminLayout` 有自己的邊距，不套。
+- **頁面外框四邊一樣寬**（2026-11-11 定，前台）：`--gutter`（`css/common.css`，桌機 `max(1.2rem, 2vw)`、手機 1rem〔2026-11-20 從 1.5rem 縮小〕）＝`.container` 左右、Header 的 `mt`、Footer 的 `pb`；頁面 `main` 的上距寫 `pt-[calc(var(--gutter)+4rem)]`（手機 `+3rem`）留給 Header。
+  手機 Header 那一帶共 64px（上 16、icon 24、下 24）＝Material 3 頂部列的高度，iOS 是 44；2026-11-21 Bernard 問過會不會太窄，確認是業界標準、維持
+  （電腦模擬器裡網頁頂端就是畫面邊緣所以顯得擠，真機上面還有網址列／狀態列）。後台 `AdminLayout` 有自己的邊距，不套。
 - **圓角三級**（2026-10-22 定）：`rounded-lg` 8px＝按鈕、chip、左側選單膠囊（chip 一律用 `components/common/btn.ts` 的 `CHIP`：
   h-6／px-2.5／text-2xs，2026-11-01 收斂，前後台同；底色字色各處自己給，有 icon 加 `!pl-1.5 gap-1`）；
   `rounded-xl` 12px＝tooltip（待繳押金 ⓘ）、地圖說明框與覆蓋提示、後台大縮圖（Toast 2026-11-01 改 8px，表格小縮圖 6px 改 8px）；
