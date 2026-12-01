@@ -95,7 +95,7 @@ begin
           and o.id <> v_order.id
           and o.status in ('pending', 'in-progress', 'overdue')
           and o.start_date <= v_new_end
-          and o.end_date >= v_order.end_date + 1;
+          and (o.end_date >= v_order.end_date + 1 or o.status = 'overdue');
 
       if v_item.quantity > coalesce(v_stock, 0) - v_reserved then
         v_conflicts := v_conflicts || v_item.name;
@@ -110,7 +110,7 @@ begin
           and o.id <> v_order.id
           and o.status in ('pending', 'in-progress', 'overdue')
           and o.start_date <= v_new_end
-          and o.end_date >= v_order.end_date + 1
+          and (o.end_date >= v_order.end_date + 1 or o.status = 'overdue')
       ) then
         v_conflicts := v_conflicts || v_item.name;
       end if;

@@ -36,7 +36,7 @@ export const Section: React.FC<{ en: string; zh: string; defaultOpen?: boolean; 
 }
 
 // 數字條列；有 desc 時第二行灰字說明
-export const NumberedList: React.FC<{ items: { en: string; zh: string; descEn?: string; descZh?: string }[] }> = ({ items }) => {
+const NumberedList: React.FC<{ items: { en: string; zh: string; descEn?: string; descZh?: string }[] }> = ({ items }) => {
   const t = useT()
   return (
     <ol className={items.some(r => r.descZh) ? 'space-y-3' : 'space-y-1'}>
@@ -76,8 +76,10 @@ const SectionsContent: React.FC<{ page: SectionPage }> = ({ page }) => {
       case 'titled': return <NumberedList items={zipLines(body).map(splitTitled)} />
       case 'link':
         return (
-          <a href={b.url} target="_blank" rel="noopener noreferrer" className="text-xs text-white underline underline-offset-4 hover:opacity-50 self-start">
+          // 外部連結：不畫底線，字後面接 ↗（同 Footer／登入頁的外部連結）
+          <a href={b.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-white hover:opacity-50 self-start">
             {t(body.en, body.zh)}
+            <span className="material-symbols-outlined" style={{ fontSize: '16px' }}>arrow_outward</span>
           </a>
         )
       case 'contact': return <ContactList contacts={[...contactsFrom(c), websiteContactFrom(c)]} />

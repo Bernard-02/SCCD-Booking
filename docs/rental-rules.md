@@ -147,6 +147,9 @@
 ## 7. 設備庫存
 
 - 可借數量 = 庫存 − 該時段生效訂單（待繳押金／租借中／逾期）佔用 − 購物車內同設備數量。
+  **逾期沒還的單一直佔到還回來**（2026-12-01 Bernard：物理上就是借不到）：過了歸還日之後的每一天都算它佔用，空間也一樣。
+  算佔用的地方都要看：`submit_orders`、`equipment_reserved`／`space_occupied`（orders-rpc.sql）、兩支逐日（partial-availability.sql）、
+  改品項（modify-order.sql）、延期撞期（partial-extend.sql、admin-actions.sql）、值班空間圖（operator-access.sql）、前台設備現況（`EquipmentStatus`）。
   （`EquipmentGrid.tsx` `getAvailableQuantity`；佔用由 `equipment_reserved` RPC 即時算，送單時 `submit_orders` 鎖列再查一次）
 - 加入超過可借數量會被擋，顯示「庫存不足」。
 - **先送先贏、購物車不佔庫存**（2026-10-04 Bernard 定）：別人先送出（含待繳押金）後，購物車裡超過剩餘量的品項

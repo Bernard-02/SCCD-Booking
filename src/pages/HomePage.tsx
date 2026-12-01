@@ -17,9 +17,12 @@ const STUDIO_LINKS = [
 ]
 
 // 線框卡片鈕（工作室連結、學號密碼／訪客）：hover 反白＝白底黑字（CLAUDE.md 線框鈕連結版）
-const OUTLINE_CARD = 'rounded-2xl border border-white/50 flex items-center text-white hover:bg-white hover:border-white hover:text-black no-underline'
-// 學號密碼／訪客並排半寬：icon 那側少 4px
-const OPTION_CLS = `${OUTLINE_CARD} h-14 pl-4 pr-5 gap-3 text-sm whitespace-nowrap`
+// 框 1.5px（同 Profile 訂單卡、型錄卡，2026-12-01 Bernard：1px 太細）。
+// 內距統一（2026-11-30 Bernard）：外緣到 icon、右邊 icon 到外緣 18px（16.5px＋1.5px 框）＝icon 到上下緣的距離（(56−20)/2），icon 四周一樣寬；icon 到字 8px（同內頁的選單膠囊）。
+// 之前試過 8px（對齊 Google 頭像）、12px（對齊 Google 鈕的 G 標誌），Bernard 都嫌太擠；高度一律 56（工作室連結原本桌機 64，比照學號密碼登入）；寬度照版面，桌機手機同
+const OUTLINE_CARD = 'h-14 rounded-2xl border-[1.5px] border-white/50 flex items-center px-[16.5px] gap-2 text-white hover:bg-white hover:border-white hover:text-black no-underline'
+// 學號密碼／訪客並排半寬
+const OPTION_CLS = `${OUTLINE_CARD} leading-none text-sm whitespace-nowrap`
 
 // LINE／IG／FB 內建瀏覽器：Google 不給在 App 內嵌網頁登入（disallowed_useragent）
 const IN_APP = /Line\/|FBAN|FBAV|Instagram/i.test(navigator.userAgent)
@@ -57,11 +60,11 @@ const HomePage = () => {
   const [studentIdError, setStudentIdError] = useState('')
   const [passwordError, setPasswordError] = useState('')
 
-  // 登入中（2026-11-20）：確認還在的登入（同一個分頁重新整理、或學號密碼勾了記住我；AuthContext 還在查，最久 4 秒）、已登入正要跳走、
-  // 選完 Google 帳號等後端回應時，整頁換成「登入中…」，不顯示表單（不然會以為還要再按一次）。
-  // 學號密碼是表單送出，留在原頁、登入鈕改字就好（打錯要能直接改）
-  const [pending, setPending] = useState<'google' | 'password' | null>(null)
-  const busy = isLoading || isAuthenticated || pending === 'google'
+  // 確認還在的登入（AuthContext 還在查，最久 4 秒）、已登入正要跳走時整頁黑底、不顯示表單；
+  // 不另外顯示「登入中…」那一頁（Bernard 2026-11-30，同其他頁拿掉「載入中」）。選完 Google 帳號等回應時表單照常顯示。
+  // 學號密碼送出後登入鈕改字（打錯要能直接改）
+  const [pending, setPending] = useState(false)
+  const busy = isLoading || isAuthenticated
 
   // 如果已登入，自動導向到 BookingResourcesPage
   useEffect(() => {
@@ -79,18 +82,14 @@ const HomePage = () => {
     if (!el) return
     renderGoogleButton(el, lang === 'en' ? 'en' : 'zh-TW', async (token, nonce) => {
       setGoogleError('')
-      setPending('google')
       const result = await loginWithGoogle(token, nonce, false)
       if (result.success) navigate(landingPath(result.student?.role), { replace: true })
-      else {
-        setGoogleError(result.message ?? '')
-        setPending(null)
-      }
+      else setGoogleError(result.message ?? '')
     }).catch(err => {
       console.error('[auth]', err)
       setGoogleError(t('Couldn’t connect to Google. Please try again later.', '無法連線到 Google，請稍後再試'))
     })
-    // busy：登入中那一頁沒有表單，回到表單時按鈕的容器是新的，要重畫
+    // busy：黑底那時沒有表單，回到表單時按鈕的容器是新的，要重畫
   }, [passwordMode, lang, busy])
 
   // App 內建瀏覽器不畫 Google 按鈕（Google 不給登入），放同樣子的鈕說明原因
@@ -115,9 +114,9 @@ const HomePage = () => {
     setPasswordError(pwError)
     if (idError || pwError || pending) return
 
-    setPending('password')
+    setPending(true)
     const result = await login(studentId.trim(), password, rememberMe)
-    setPending(null)
+    setPending(false)
 
     if (result.success) {
       navigate(landingPath(result.student?.role), { replace: true })
@@ -132,18 +131,11 @@ const HomePage = () => {
   const inputClass = (hasError: string) =>
     `font-english w-full h-14 px-6 rounded-2xl bg-gray-darker text-sm text-white placeholder:text-white/50 outline-none ring-inset focus:ring-1 focus:ring-white ${hasError ? 'ring-1 ring-error' : ''}`
 
-  if (busy) {
-    return (
-      <div className="bg-black text-white min-h-dvh flex flex-col items-center justify-center gap-4">
-        <h1 className="font-english text-lg">SCCDSA Booking</h1>
-        <p role="status" className="text-sm text-gray-light">{t('Signing in…', '登入中…')}</p>
-      </div>
-    )
-  }
+  if (busy) return null // body 的黑底
 
   return (
     // min-h-dvh：手機瀏覽器的 100vh 含被網址列擋住的部分，置中的內容會偏下、底部被切；dvh＝實際看得到的高度。
-    // 手機間距收緊＋工作室連結並排：375×553（iPhone SE 的 Safari 可視範圍）學號密碼表單一頁放得下，再矮就捲動
+    // 手機間距收緊：375×553（iPhone SE 的 Safari 可視範圍）Google 登入一頁放得下；學號密碼表單要捲一點（工作室連結 2026-11-29 改一個一行）
     <div className="bg-black text-white min-h-dvh flex items-center py-16 max-md:py-6">
       <div className="container flex justify-center md:justify-end">
         {/* 單欄：手機置中、桌機靠右 */}
@@ -231,14 +223,14 @@ const HomePage = () => {
                     onChange={(e) => setRememberMe(e.target.checked)}
                     className="custom-checkbox"
                   />
-                  <span className="text-sm text-gray-light">{t('Remember Me', '記住我')}</span>
+                  <span className="text-xs text-gray-light">{t('Remember Me', '記住我')}</span>
                 </label>
               </div>
 
               {/* 送出後等回應：鈕改成「登入中…」、不能再按（不用 disabled：那會整顆 20%，字看不清楚） */}
               <button
                 type="submit"
-                aria-busy={pending === 'password'}
+                aria-busy={pending}
                 className={`mt-5 h-14 rounded-2xl bg-white text-black text-sm ${pending ? 'cursor-not-allowed' : BTN}`}
               >
                 {pending ? t('Signing in…', '登入中…') : t('Login', '登入')}
@@ -255,7 +247,7 @@ const HomePage = () => {
                 className={`${OPTION_CLS} cursor-pointer`}
               >
                 {passwordMode
-                  ? <><span className="w-5 flex justify-center"><GoogleIcon /></span>{t('Google', 'Google 登入')}</>
+                  ? <><span className="size-5 flex items-center justify-center"><GoogleIcon /></span>{t('Google', 'Google 登入')}</>
                   : <><span className="material-symbols-outlined" style={{ fontSize: '20px' }}>badge</span>{t('Student ID', '學號密碼登入')}</>}
               </button>
               <Link to="/catalog" className={OPTION_CLS}>
@@ -264,18 +256,18 @@ const HomePage = () => {
               </Link>
             </div>
 
-            {/* 工作室／攝影棚外部連結：手機並排、只留 icon（文字留給螢幕閱讀器） */}
-            <div className="mt-20 flex flex-col gap-5 max-md:mt-6 max-md:grid max-md:grid-cols-2 max-md:gap-3">
+            {/* 工作室／攝影棚外部連結：一個一行 */}
+            <div className="mt-20 flex flex-col gap-5 max-md:mt-6 max-md:gap-3">
               {STUDIO_LINKS.map(({ en, zh, href, icon }) => (
                 <a
                   key={href}
                   href={href}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className={`${OUTLINE_CARD} h-16 px-6 gap-5 max-md:h-14 max-md:pl-4 max-md:pr-5 max-md:justify-between`}
+                  className={OUTLINE_CARD}
                 >
                   <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>{icon}</span>
-                  <span className="flex-1 text-sm max-md:sr-only">{t(en, zh)}</span>
+                  <span className="flex-1 text-sm">{t(en, zh)}</span>
                   <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>arrow_outward</span>
                 </a>
               ))}

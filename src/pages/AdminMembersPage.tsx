@@ -85,7 +85,7 @@ interface Row {
   position: string
   status: Status
   rental: Rental
-  rentalLabel: string
+  rentalLabel: React.ReactNode
   orders: number
   dues: boolean
 }
@@ -106,7 +106,7 @@ const emailFor = (sid: string) => (sid ? `${sid.toLowerCase()}@gm.usc.edu.tw` : 
 
 const AdminMembersPage: React.FC = () => {
   const navigate = useNavigate()
-  const { confirm, ConfirmDialog } = useConfirmDialog()
+  const { confirm, confirmDialog } = useConfirmDialog()
   const { showToast, toastElement } = useToast()
   // 最高權限才能改；學會成員唯讀
   const canEdit = useAuth().currentUser?.role === 'admin'
@@ -170,9 +170,9 @@ const AdminMembersPage: React.FC = () => {
       const violation = suspended || overdue > 0 || unpaid > 0
       const rental: Rental = suspended ? 'suspended' : overdue > 0 ? 'overdue' : unpaid > 0 ? 'unpaid' : inProgress > 0 ? 'in_progress' : 'ok'
       const rentalLabel =
-        rental === 'overdue' ? `逾期中 ${overdue}`
-          : rental === 'unpaid' ? `欠罰款 NT$ ${unpaid.toLocaleString()}`
-            : rental === 'in_progress' ? `進行中 ${inProgress}`
+        rental === 'overdue' ? <>逾期中 <span className="font-english">{overdue}</span></>
+          : rental === 'unpaid' ? <>欠罰款 <span className="font-english">NT$ {unpaid.toLocaleString()}</span></>
+            : rental === 'in_progress' ? <>進行中 <span className="font-english">{inProgress}</span></>
               : RENTAL_META[rental].zh
       return {
         key: m.id, member: m, entry: null,
@@ -738,7 +738,7 @@ const AdminMembersPage: React.FC = () => {
           }}
         />
       )}
-      <ConfirmDialog />
+      {confirmDialog}
       {toastElement}
     </div>
   )

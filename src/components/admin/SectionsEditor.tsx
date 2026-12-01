@@ -13,6 +13,8 @@ import { listSiteSections, saveSiteSections } from '../../services/contentServic
 import { LoadError, actionBtn, inputCls, textBtn } from './adminUi'
 import CloseButton from '../common/CloseButton'
 import { BTN } from '../common/btn'
+import { useEscClose } from '../../hooks/useEscClose'
+import { useDialogExit } from '../../hooks/useDialogExit'
 import type { useToast } from '../../hooks/useToast'
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
@@ -68,12 +70,8 @@ const SectionsEditor: React.FC<{ page: SectionPage; showToast: ReturnType<typeof
   useEffect(() => { load() }, [page]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Esc 關面板
-  useEffect(() => {
-    if (editing === null) return
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setEditing(null) }
-    window.addEventListener('keydown', esc)
-    return () => window.removeEventListener('keydown', esc)
-  }, [editing])
+  useEscClose(editing !== null, () => setEditing(null))
+  const exitRef = useDialogExit() // 關掉時滑出去
 
   const patchSection = (i: number, patch: Partial<SiteSection>) => setDraft(d => d.map((s, j) => (j === i ? { ...s, ...patch } : s)))
   const patchBlock = (i: number, j: number, patch: Partial<Block>) =>
@@ -145,8 +143,8 @@ const SectionsEditor: React.FC<{ page: SectionPage; showToast: ReturnType<typeof
         <aside
           role="dialog"
           aria-label="編輯段落"
-          className="fixed inset-y-0 right-0 z-[9999] w-[640px] max-w-full bg-gray-darker border-l border-gray-mid flex flex-col font-chinese"
-          style={{ animation: 'slideInRight 0.2s ease-out' }}
+          ref={exitRef}
+          className="drawer-right fixed inset-y-0 right-0 z-[9999] w-[640px] max-w-full bg-gray-darker border-l-[1.5px] border-gray-mid flex flex-col font-chinese"
         >
           <div className="flex items-center justify-between px-6 pt-6 pb-4 border-b border-gray-mid">
             <h2 className="text-sm text-white">第 <span className="font-english">{editing + 1}</span> 段</h2>

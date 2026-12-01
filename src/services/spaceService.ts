@@ -8,7 +8,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { supabase } from './supabase'
 import type { CartItem } from '../types/equipment'
 
-export interface SpaceBlock {
+interface SpaceBlock {
   area: string   // square / corridor / front-terrace / back-terrace / glass-wall / pillar / classroom
   deposit: number
   name: string | null
@@ -16,14 +16,15 @@ export interface SpaceBlock {
   image_url?: string | null // 教室圖（後台上傳；null＝沿用 /Images/{id}.webp）
 }
 
-export type SpaceBlocksMap = Record<string, SpaceBlock>
+type SpaceBlocksMap = Record<string, SpaceBlock>
 
 let cache: SpaceBlocksMap | null = null
-// 後台關閉（is_active=false）的空間 id：前台可檢視、不能選（地圖畫停用色）
+// 後台關閉（is_active=false）的空間 id：前台可檢視、不能選（地圖畫停用色）；資料另留一份給現況表列出來（標「不開放」）
 let closedIds: ReadonlySet<string> = new Set()
+let closedBlocks: SpaceBlocksMap = {}
 let inflight: Promise<SpaceBlocksMap> | null = null
 
-export const loadSpaceBlocks = (): Promise<SpaceBlocksMap> => {
+const loadSpaceBlocks = (): Promise<SpaceBlocksMap> => {
   if (cache) return Promise.resolve(cache)
   if (inflight) return inflight
 
@@ -36,13 +37,15 @@ export const loadSpaceBlocks = (): Promise<SpaceBlocksMap> => {
         .select('*')
       if (error) throw error
       const rows = data as (SpaceBlock & { id: string; is_active: boolean })[]
-      cache = Object.fromEntries(
-        rows.filter(row => row.is_active).map(row => [
+      const toMap = (active: boolean): SpaceBlocksMap => Object.fromEntries(
+        rows.filter(row => row.is_active === active).map(row => [
           row.id,
           { area: row.area, deposit: row.deposit, name: row.name, en_name: row.en_name, image_url: row.image_url }
         ])
       )
-      closedIds = new Set(rows.filter(row => !row.is_active).map(row => row.id))
+      cache = toMap(true)
+      closedBlocks = toMap(false)
+      closedIds = new Set(Object.keys(closedBlocks))
       return cache
     } finally {
       inflight = null
@@ -72,6 +75,12 @@ export const useSpaceBlocks = (): SpaceBlocksMap => {
 export const useClosedSpaceIds = (): ReadonlySet<string> => {
   useSpaceBlocks()
   return closedIds
+}
+
+/** 後台關閉的空間（例：A508、後陽台）：只給現況表列出來，不能借 */
+export const useClosedSpaceBlocks = (): SpaceBlocksMap => {
+  useSpaceBlocks()
+  return closedBlocks
 }
 
 /** 查詢指定時段被佔用的空間 id（區塊＋教室）。日期格式 YYYY-MM-DD */
@@ -118,4 +127,30 @@ export async function fetchOccupiedSpacesDaily(startDate: string, endDate: strin
   const out: Record<string, Set<string>> = {}
   for (const row of data as { item_id: string; day: string }[]) (out[row.item_id] ??= new Set()).add(row.day)
   return out
+}
+
+/** 空間現況的一筆借用（supabase/status-bookings.sql）。borrower 只有登入才有：「學號 王O明」 */
+export interface SpaceBooking {
+  start: string
+  end: string
+  status: 'pending' | 'in-progress' | 'overdue'
+  borrower: string | null
+}
+
+/** 該時段各空間的逐筆借用：空間 id → 依起租日排的每一筆 */
+export async function fetchSpaceBookings(startDate: string, endDate: string): Promise<Record<string, SpaceBooking[]>> {
+  const { data, error } = await supabase.rpc('space_bookings', { p_start: startDate, p_end: endDate })
+  if (error) throw error
+  const out: Record<string, SpaceBooking[]> = {}
+  for (const r of data as { item_id: string; start_date: string; end_date: string; status: SpaceBooking['status']; borrower: string | null }[]) {
+    ;(out[r.item_id] ??= []).push({ start: r.start_date, end: r.end_date, status: r.status, borrower: r.borrower })
+  }
+  return out
+}
+
+/** 今天之後下一個寒暑假封鎖的第一天（rental_blackouts，公開可讀；後台營業時間頁設定）；沒設定＝null */
+export async function fetchNextBreak(today: string): Promise<string | null> {
+  const { data, error } = await supabase.from('rental_blackouts').select('start_date').gt('start_date', today).order('start_date').limit(1)
+  if (error) throw error
+  return data[0]?.start_date ?? null
 }

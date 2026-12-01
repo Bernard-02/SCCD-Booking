@@ -117,7 +117,7 @@ begin
           and o.id <> v_order.id
           and o.status in ('pending', 'in-progress', 'overdue')
           and o.start_date <= v_order.end_date
-          and o.end_date >= v_order.start_date;
+          and (o.end_date >= v_order.start_date or o.status = 'overdue'); -- 逾期沒還一直佔到還回來
       if v_qty > v_eq.stock_quantity - v_reserved then
         raise exception '「%」該時段庫存不足（最多可借 %）',
           v_eq.name, greatest(v_eq.stock_quantity - v_reserved, 0);

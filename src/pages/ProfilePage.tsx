@@ -30,12 +30,15 @@ import { fetchMyOrders, extendMyOrderPartial, fetchClosedDates, modifyMyOrder, c
 import type { OrderRow } from '../services/ordersService'
 import { loadItemImages } from '../services/equipmentService'
 import { classLabel } from '../utils/gradeUtils'
-import { AWAITING_PICKUP_META } from '../components/admin/adminUi'
+import { AWAITING_PICKUP_META, STATUS_META } from '../components/admin/adminUi'
 import { slotClosed, slotEnd, slotLabel, pendingMsRemaining, displayOrderStatus, isOffDay, effectiveReturnDeadline, overduePenalty, overdueBusinessDays, SUSPENSION_OVERDUE_DAYS, isWithinExtendWindow } from '../utils/timeUtils'
 import { useSuspension } from '../hooks/useSuspension'
 import { useToast } from '../hooks/useToast'
 import { useT } from '../stores/langStore'
 import { useIsMobile } from '../hooks/useIsMobile'
+
+// 訂單狀態的英文（顏色與中文用後台的 STATUS_META）
+const STATUS_EN: Record<OrderStatus, string> = { pending: 'Pending', 'in-progress': 'In Progress', overdue: 'Overdue', returned: 'Returned', canceled: 'Canceled' }
 
 type ProfileSection = 'history' | 'profile'
 
@@ -148,13 +151,18 @@ const USER_GUIDE = [
   { en: 'On the return date, please present this receipt at the SA to retrieve your deposit.', zh: '歸還日到期時，憑藉此收據至系學會索取押金。' }
 ]
 
+// 上次讀到的訂單（模組層）：切分頁／換頁再進來先顯示這份、背景重抓，不會先空一下；依學號分開，換帳號看不到上一個人的
+let receiptsCache: { studentId?: string; receipts: Receipt[] } | null = null
+
 // 租借歷史區塊
 const RentalHistorySection: React.FC = () => {
   const t = useT()
   const { currentUser } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
-  const [allReceipts, setAllReceipts] = useState<Receipt[]>([])
+  // null＝還沒讀到：什麼都不顯示，不要先出現「尚無訂單記錄」
+  const [allReceipts, setAllReceipts] = useState<Receipt[] | null>(() =>
+    receiptsCache && receiptsCache.studentId === currentUser?.studentId ? receiptsCache.receipts : null)
   const [modifying, setModifying] = useState<Receipt | null>(null) // 修改訂單（情境 3）
   const [changingPickup, setChangingPickup] = useState<Receipt | null>(null) // 公休改取件日
   const [searchParams, setSearchParams] = useSearchParams()
@@ -229,9 +237,11 @@ const RentalHistorySection: React.FC = () => {
         extendRequest: order.extend_request
       }))
 
+      receiptsCache = { studentId: currentUser?.studentId, receipts }
       setAllReceipts(receipts)
     } catch (error) {
       console.error('讀取訂單失敗:', error)
+      setAllReceipts(prev => prev ?? [])
     }
   }, [currentUser])
 
@@ -244,7 +254,7 @@ const RentalHistorySection: React.FC = () => {
   const editTarget = (location.state as { editOrder?: string } | null)?.editOrder
   useEffect(() => {
     if (!editTarget) return
-    const r = allReceipts.find(x => x.rentalNumber === editTarget)
+    const r = allReceipts?.find(x => x.rentalNumber === editTarget)
     if (!r) return
     setModifying(r)
     navigate(location.pathname, { replace: true, state: null })
@@ -254,7 +264,7 @@ const RentalHistorySection: React.FC = () => {
   const pickupTarget = searchParams.get('pickup')
   useEffect(() => {
     if (!pickupTarget) return
-    const r = allReceipts.find(x => x.rentalNumber === pickupTarget)
+    const r = allReceipts?.find(x => x.rentalNumber === pickupTarget)
     if (!r) return
     setChangingPickup(r)
     setSearchParams({}, { replace: true })
@@ -273,7 +283,7 @@ const RentalHistorySection: React.FC = () => {
   const handleConfirmModify = async (items: { item_id: string; quantity: number }[]) => {
     if (!modifying) return null
     const res = await modifyMyOrder(modifying.rentalNumber, items)
-    if (!res.ok) return res.message ?? '修改失敗，請再試一次'
+    if (!res.ok) return res.message ?? t('Update failed, please try again', '修改失敗，請再試一次')
     setModifying(null)
     await loadOrders()
     return null
@@ -341,41 +351,8 @@ const RentalHistorySection: React.FC = () => {
     setExtendingReceipt(null)
   }
 
-  // 獲取狀態顯示資訊
-  const getStatusInfo = (status: OrderStatus) => {
-    switch (status) {
-      case 'pending':
-        return {
-          color: 'var(--color-yellow)',
-          en: 'Pending',
-          zh: '待繳費'
-        }
-      case 'in-progress':
-        return {
-          color: 'var(--color-cyan)',
-          en: 'In Progress',
-          zh: '使用中'
-        }
-      case 'returned':
-        return {
-          color: 'var(--color-green)',
-          en: 'Returned',
-          zh: '已歸還'
-        }
-      case 'overdue':
-        return {
-          color: 'var(--color-error)',
-          en: 'Overdue',
-          zh: '未完成歸還'
-        }
-      case 'canceled':
-        return {
-          color: 'var(--color-gray-mid)',
-          en: 'Canceled',
-          zh: '已取消'
-        }
-    }
-  }
+  // 狀態標籤：顏色與中文同後台（adminUi 的 STATUS_META，2026-12-01 對齊；已取消原本 gray-mid 白字，改成後台的 gray-light 黑字），這裡只補英文
+  const getStatusInfo = (status: OrderStatus) => ({ ...STATUS_META[status], en: STATUS_EN[status] })
 
   // 獲取訂單種類標籤
   // 種類標籤：設備＝小量／大量；空間單的 booking_type 'little' 是「個人」、'mass-group' 是「團體」
@@ -423,11 +400,11 @@ const RentalHistorySection: React.FC = () => {
         <div className="text-right mt-2">
           <span className="font-english text-sm text-yellow">
             {receipt.asTeacher ? t('Bring your proof in', '距離核對證明') : t('Expires in', '距離繳交押金')} {hoursRemaining} hrs
-            {isPaused && <span className="ml-2 text-gray-light">(Paused)</span>}
+            {isPaused && <span className="ml-2 text-gray-light">{t('(Paused)', '（暫停）')}</span>}
           </span>
           {receipt.depositDate && receipt.depositSlot && (
-            <div className="font-chinese text-xs text-gray-light mt-1">
-              繳押金 <span className="font-english">{slotLabel({ date: receipt.depositDate, slot: receipt.depositSlot })}</span>・取件 <span className="font-english">{pickupText}</span>
+            <div className="text-xs text-gray-light mt-1">
+              {t(<>Deposit </>, <>繳押金 </>)}<span className="font-english">{slotLabel({ date: receipt.depositDate, slot: receipt.depositSlot })}</span>{t(<> · Pickup </>, <>・取件 </>)}<span className="font-english">{pickupText}</span>
             </div>
           )}
         </div>
@@ -470,8 +447,8 @@ const RentalHistorySection: React.FC = () => {
             </div>
           )}
           {addMs > 0 && (
-            <div className="font-chinese text-xs mt-1" style={{ color: 'var(--color-yellow)' }}>
-              新增設備待點交・剩 <span className="font-english">{Math.ceil(addMs / 3_600_000)} hrs</span>
+            <div className="text-xs mt-1 text-yellow">
+              {t('Added items to pick up · ', '新增設備待點交・剩 ')}<span className="font-english">{Math.ceil(addMs / 3_600_000)} hrs{t(' left', '')}</span>
             </div>
           )}
         </div>
@@ -534,8 +511,8 @@ const RentalHistorySection: React.FC = () => {
     return (
       <div
         key={index}
-        className={`group rounded-2xl border border-gray-mid overflow-hidden ${
-          isOpen ? 'bg-white text-black' : 'text-white hover:bg-white hover:text-black'
+        className={`group rounded-2xl border-[1.5px] overflow-hidden ${
+          isOpen ? 'bg-white text-black border-white' : 'border-gray-mid text-white hover:bg-white hover:text-black hover:border-white'
         }`}
       >
         {/* 摘要列：點擊展開／收合；hover 或展開時整張白底黑字 */}
@@ -547,9 +524,9 @@ const RentalHistorySection: React.FC = () => {
               <span className={`${CHIP} bg-gray-dark text-white`}>
                 {t(bookingTypeLabel.en, bookingTypeLabel.zh)}
               </span>
-              {/* 有色底 chip 黑字；已取消是 gray-mid 灰底，黑字看不清，改白字 */}
+              {/* 有色底 chip 黑字（同後台 StatusChip） */}
               <span
-                className={`${CHIP} ${status === 'canceled' ? 'text-white' : 'text-black'}`}
+                className={`${CHIP} text-black`}
                 style={{ backgroundColor: statusInfo.color }}
               >
                 {t(statusInfo.en, statusInfo.zh)}
@@ -679,8 +656,8 @@ const RentalHistorySection: React.FC = () => {
       </ConfirmDialog>
 
       {/* 所有訂單 */}
-      {allReceipts.length === 0 ? (
-        <p className="text-gray-mid text-md">尚無訂單記錄</p>
+      {allReceipts === null ? null : allReceipts.length === 0 ? (
+        <p className="text-gray-mid text-md">{t('No orders yet', '尚無訂單記錄')}</p>
       ) : (
         <div className="flex flex-col gap-4">
           {allReceipts.map((receipt, index) => renderReceiptItem(receipt, index))}
@@ -813,10 +790,11 @@ const ProfileDataSection: React.FC<{ part?: 'status' | 'fields' | 'none' }> = ({
   return (
     <div className="md:w-4/5">
       {/* 帳號狀態區塊（英上中下）：停權＞逾期警示（第 2-6 級）＞正常（第 1 級） */}
-      <div className={`account-status-section max-md:text-center max-md:pt-4 max-md:pb-6 ${part && part !== 'status' ? 'hidden' : ''}`}>
+      {/* 標題與說明之間 16px（gap，不在標題上寫 mb） */}
+      <div className={`account-status-section flex flex-col gap-4 max-md:text-center max-md:pt-4 max-md:pb-6 ${part && part !== 'status' ? 'hidden' : ''}`}>
         {isSuspended ? (
           <>
-            <div className="mb-6 max-md:mb-2">
+            <div>
               <p className="text-white text-md">
                 {t(
                   <>Your account is <span style={{ color: 'var(--color-error)', fontWeight: 600 }}>Suspended</span></>,
@@ -830,11 +808,11 @@ const ProfileDataSection: React.FC<{ part?: 'status' | 'fields' | 'none' }> = ({
           </>
         ) : worstOverdueDays > 0 ? (
           <>
-            <div className="mb-6 max-md:mb-2">
+            <div>
               <p className="text-white text-md">
                 {t(
-                  <>Account status <span style={{ color: tier >= 6 ? 'var(--color-error)' : tier >= 4 ? 'var(--color-orange)' : 'var(--color-yellow)', fontWeight: 600 }}>Level {tier}</span></>,
-                  <>帳號狀態<span style={{ color: tier >= 6 ? 'var(--color-error)' : tier >= 4 ? 'var(--color-orange)' : 'var(--color-yellow)', fontWeight: 600 }}>第 {tier} 級</span></>
+                  <>Account status <span style={{ color: tier >= 6 ? 'var(--color-error)' : tier >= 4 ? 'var(--color-orange)' : 'var(--color-yellow)', fontWeight: 600 }}>Level <span className="font-english">{tier}</span></span></>,
+                  <>帳號狀態<span style={{ color: tier >= 6 ? 'var(--color-error)' : tier >= 4 ? 'var(--color-orange)' : 'var(--color-yellow)', fontWeight: 600 }}>第 <span className="font-english">{tier}</span> 級</span></>
                 )}
               </p>
             </div>
@@ -849,7 +827,7 @@ const ProfileDataSection: React.FC<{ part?: 'status' | 'fields' | 'none' }> = ({
           </>
         ) : owed > 0 ? (
           <>
-            <div className="mb-6 max-md:mb-2">
+            <div>
               <p className="text-white text-md">
                 {t(
                   <>You have an unpaid fine of <span className="font-english" style={{ color: 'var(--color-pink)', fontWeight: 600 }}>NT$ {owed.toLocaleString()}</span></>,
@@ -863,7 +841,7 @@ const ProfileDataSection: React.FC<{ part?: 'status' | 'fields' | 'none' }> = ({
           </>
         ) : (
           <>
-            <div className="mb-6 max-md:mb-2">
+            <div>
               <p className="text-white text-md">
                 {t(
                   <>You're in <span style={{ color: 'var(--color-green)', fontWeight: 600 }}>Good Standing</span></>,
@@ -918,9 +896,9 @@ const ProfileDataSection: React.FC<{ part?: 'status' | 'fields' | 'none' }> = ({
               <span className="font-english text-white text-sm flex-1">••••••••</span>
               <button
                 onClick={() => setEditMode('password')}
-                className={`text-white flex items-center ${BTN}`}
-                aria-label="修改密碼"
-                title="修改密碼"
+                className={`text-white flex items-center ${TAP} ${BTN}`}
+                aria-label={t('Change password', '修改密碼')}
+                title={t('Change password', '修改密碼')}
               >
                 <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>edit</span>
               </button>
@@ -935,13 +913,13 @@ const ProfileDataSection: React.FC<{ part?: 'status' | 'fields' | 'none' }> = ({
             <label className="text-gray-light text-xs block mb-2">{t('Phone', '手機號碼')}</label>
             <div className="flex items-center gap-3">
               <p className="font-english text-white text-sm flex-1">
-                {phone ? maskPhone(phone) : '未設定'}
+                {phone ? maskPhone(phone) : t('Not set', '未設定')}
               </p>
               <button
                 onClick={() => setEditMode('phone')}
-                className={`text-white flex items-center ${BTN}`}
-                aria-label={phone ? '修改手機號碼' : '設定手機號碼'}
-                title={phone ? '修改手機號碼' : '設定手機號碼'}
+                className={`text-white flex items-center ${TAP} ${BTN}`}
+                aria-label={phone ? t('Edit phone', '修改手機號碼') : t('Add phone', '設定手機號碼')}
+                title={phone ? t('Edit phone', '修改手機號碼') : t('Add phone', '設定手機號碼')}
               >
                 <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>edit</span>
               </button>

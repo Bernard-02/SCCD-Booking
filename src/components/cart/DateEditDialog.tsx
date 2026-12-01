@@ -5,16 +5,18 @@
 
 import { BTN, CHIP } from '@/components/common/btn'
 import React, { useState } from 'react'
+import { useDialogExit } from '@/hooks/useDialogExit'
 import CloseButton from '../common/CloseButton'
 import { createPortal } from 'react-dom'
 import Calendar from '../Calendar'
-import { formatYmd, toDateKey } from './cartHelpers'
+import { formatDate, formatYmd, toDateKey } from './cartHelpers'
 import { useAuth } from '../../contexts/AuthContext'
 import { maxRentalDays } from '../../utils/gradeUtils'
 import { maxStartDate, minEndDate, minStartDate } from '../../utils/timeUtils'
 import { lateReturnMsg } from '../../hooks/useCart'
 import { useT } from '../../stores/langStore'
 import { useEnterConfirm } from '../../hooks/useEnterConfirm'
+import { useEscClose } from '../../hooks/useEscClose'
 
 interface DateEditDialogProps {
   isOpen: boolean
@@ -41,6 +43,9 @@ const DateEditDialog: React.FC<DateEditDialogProps> = ({
   const [endDate, setEndDate] = useState<Date | null>(null)
   const [late, setLate] = useState(false)
   useEnterConfirm(isOpen, () => handleConfirm(), !!startDate && !!endDate)
+  useEscClose(isOpen, onCancel, true) // Esc 關閉＋鎖背景捲動
+
+  const exitRef = useDialogExit() // 關掉時播反向動畫
 
   if (!isOpen) return null
 
@@ -62,13 +67,13 @@ const DateEditDialog: React.FC<DateEditDialogProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80"
+      ref={exitRef}
+      className="dialog-backdrop fixed inset-0 z-[9999] flex items-center justify-center bg-black/80"
       onClick={onCancel}
     >
       <div
-        className="bg-gray-darker border border-gray-mid rounded-2xl max-w-6xl w-full mx-4 max-h-full overflow-y-auto flex flex-col"
+        className="dialog-box bg-gray-darker border-[1.5px] border-gray-mid rounded-2xl max-w-6xl w-full mx-4 max-h-full overflow-y-auto flex flex-col"
         onClick={(e) => e.stopPropagation()}
-        style={{ animation: 'fadeIn 0.2s ease-out' }}
       >
         {/* 標題區 */}
         <div className="px-6 pt-6 pb-4">
@@ -118,10 +123,7 @@ const DateEditDialog: React.FC<DateEditDialogProps> = ({
                 <span>{t('Original Date', '原始時段')}</span>
               </span>
               <span className="text-xs text-white font-english">
-                {(() => {
-                  const formatDate = (dateStr: string) => formatYmd(new Date(dateStr))
-                  return `${formatDate(currentStartDate)} - ${formatDate(currentEndDate)}`
-                })()}
+                {formatDate(currentStartDate)} - {formatDate(currentEndDate)}
               </span>
             </div>
           </div>
@@ -184,19 +186,6 @@ const DateEditDialog: React.FC<DateEditDialogProps> = ({
         </div>
       </div>
 
-      {/* 淡入動畫 */}
-      <style>{`
-        @keyframes fadeIn {
-          from {
-            opacity: 0;
-            transform: scale(0.95);
-          }
-          to {
-            opacity: 1;
-            transform: scale(1);
-          }
-        }
-      `}</style>
     </div>,
     document.body
   )

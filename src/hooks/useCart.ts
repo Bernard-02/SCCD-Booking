@@ -232,9 +232,9 @@ export const useCart = () => {
   )
 
   // 通用加入購物車 (不檢查庫存，用於教室或強制加入)；傳陣列＝整組一次加入（同一張單，全成功或全不加）
-  // 回傳 { ok, reason }，由呼叫端以 toast 呈現，不再用原生 alert
+  // 回傳 { ok, reason }，由呼叫端以 toast 呈現，不再用原生 alert；成功時 cart＝加完的購物車（連續加很多項時當下一項的 base）
   const addToCart = useCallback(
-    (itemOrItems: CartItem | CartItem[], base: CartItem[] = cart): { ok: boolean; reason?: string } => {
+    (itemOrItems: CartItem | CartItem[], base: CartItem[] = cart): { ok: boolean; reason?: string; cart?: CartItem[] } => {
       const items = Array.isArray(itemOrItems) ? itemOrItems : [itemOrItems]
       const item = items[0]
       if (!isAuthenticated) {
@@ -284,7 +284,7 @@ export const useCart = () => {
         else next.push(n)
       })
       saveCart(next)
-      return { ok: true }
+      return { ok: true, cart: next }
     },
     [cart, saveCart, checkDepositLimit, checkBookingTypeConflict, checkLittleBookingLimit, isSuspended, isAuthenticated]
   )

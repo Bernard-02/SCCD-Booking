@@ -176,15 +176,15 @@ const Footer: React.FC = () => {
             </p>
           </div>
 
-          {/* 右：語言切換（中／EN）＋外部連結（往上開） */}
+          {/* 右：語言切換＋外部連結（往上開）。語言直接寫字、寫的是點了會切過去的那個（中文介面寫 EN），2026-11-29 Bernard 從地球 icon 改 */}
           <div className="links-dropdown-container relative justify-self-end flex items-center gap-6">
             <button
               type="button"
               onClick={toggleLang}
-              className={`flex items-center text-white ${TAP} ${BTN}`}
+              className={`flex items-center text-white text-sm ${TAP} ${BTN}`}
               aria-label={t('切換為中文', 'Switch to English')}
             >
-              <span className="material-symbols-outlined">language</span>
+              {t(<span className="font-chinese">中文</span>, <span className="font-english">EN</span>)}
             </button>
             <button
               type="button"

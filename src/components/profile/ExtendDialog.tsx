@@ -5,6 +5,7 @@
 
 import { BTN } from '@/components/common/btn'
 import React, { useState, useEffect } from 'react'
+import { useDialogExit } from '@/hooks/useDialogExit'
 import CloseButton from '../common/CloseButton'
 import Collapse from '../common/Collapse'
 import { createPortal } from 'react-dom'
@@ -14,6 +15,7 @@ import { useT } from '../../stores/langStore'
 import { zipLines } from '../../data/siteContent'
 import { useSiteContent } from '../../services/contentService'
 import { useEnterConfirm } from '../../hooks/useEnterConfirm'
+import { useEscClose } from '../../hooks/useEscClose'
 
 interface ExtendDialogProps {
   isOpen: boolean
@@ -85,6 +87,9 @@ const ExtendDialog: React.FC<ExtendDialogProps> = ({
   }, [isOpen, selectedDays, orderNumber])
 
   useEnterConfirm(isOpen, () => handleConfirm(), selectedDays > 0 && checkedIds.size > 0)
+  useEscClose(isOpen, onCancel, true) // Esc 關閉＋鎖背景捲動
+
+  const exitRef = useDialogExit() // 關掉時播反向動畫
 
   if (!isOpen) return null
 
@@ -138,7 +143,8 @@ const ExtendDialog: React.FC<ExtendDialogProps> = ({
     if (days === 0) return '--'
     const newDueDate = new Date(dueDate)
     newDueDate.setDate(newDueDate.getDate() + days)
-    return `${newDueDate.getMonth() + 1} 月 ${newDueDate.getDate()} 日`
+    const [m, d] = [newDueDate.getMonth() + 1, newDueDate.getDate()]
+    return t(`${m}/${d}`, `${m} 月 ${d} 日`)
   }
 
   // 處理日期點擊
@@ -178,19 +184,15 @@ const ExtendDialog: React.FC<ExtendDialogProps> = ({
 
   // 獲取日期單元格的樣式類
   const getDateCellClasses = (index: number, isDisabled: boolean) => {
-    let classes = 'text-left font-bold font-english tracking-tighter leading-none py-1 text-[3rem] relative'
+    let classes = 'text-left font-bold font-english tracking-tighter leading-none py-1 text-2xl relative'
 
-    if (!isDisabled) {
-      classes += ' cursor-pointer'
-    }
+    classes += isDisabled ? ' cursor-not-allowed' : ' cursor-pointer'
 
     // 綠線樣式
     if (index === 0) {
       classes += ' extend-line-start'
     } else if (index === 1) {
       classes += ' extend-line-end'
-    } else if (index === 2) {
-      classes += ' extend-line-third'
     }
 
     // Hover 預覽樣式
@@ -244,11 +246,12 @@ const ExtendDialog: React.FC<ExtendDialogProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80"
+      ref={exitRef}
+      className="dialog-backdrop fixed inset-0 z-[9999] flex items-center justify-center bg-black/80"
       onClick={onCancel}
     >
       <div
-        className="bg-gray-darker border border-gray-mid rounded-2xl max-w-[800px] w-[90%] mx-4 max-h-[90dvh] overflow-y-auto"
+        className="dialog-box bg-gray-darker border-[1.5px] border-gray-mid rounded-2xl max-w-[800px] w-[90%] mx-4 max-h-[90dvh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         {/* 標題和關閉按鈕 */}
@@ -307,8 +310,7 @@ const ExtendDialog: React.FC<ExtendDialogProps> = ({
                   <div
                     key={index}
                     className={`${getDateCellClasses(index, date.disabled)} ${getDateCellPadding(index)} ${getDateColor(index, date.disabled)}`}
-                    style={date.disabled ? { pointerEvents: 'none' } : {}}
-                    onClick={() => handleDateClick(index, date.extendDays)}
+                    onClick={() => !date.disabled && handleDateClick(index, date.extendDays)}
                     onMouseEnter={() => !date.disabled && setHoveredIndex(index)}
                     onMouseLeave={() => setHoveredIndex(null)}
                   >
@@ -324,9 +326,13 @@ const ExtendDialog: React.FC<ExtendDialogProps> = ({
             {/* 狀態提示 */}
             <div style={{ minHeight: '18px' }}>
               {/* 送出的是申請：到系學會確認、學會通過後才真的延（2026-11-14） */}
-              <p className="font-chinese text-white text-xs">
-                申請延期 <span className="font-english">{selectedDays}</span> 天，到系學會確認後新的歸還日是{' '}
-                <span className="font-english">{formatNewReturnDate(selectedDays)}</span>。
+              <p className="text-white text-xs">
+                {t(
+                  <>Request <span className="font-english">{selectedDays}</span> more day{selectedDays === 1 ? '' : 's'}. Once the SA confirms, the new return date is{' '}
+                    <span className="font-english">{formatNewReturnDate(selectedDays)}</span>.</>,
+                  <>申請延期 <span className="font-english">{selectedDays}</span> 天，到系學會確認後新的歸還日是{' '}
+                    <span className="font-english">{formatNewReturnDate(selectedDays)}</span>。</>
+                )}
               </p>
             </div>
           </div>
@@ -369,12 +375,11 @@ const ExtendDialog: React.FC<ExtendDialogProps> = ({
                 ))}
               </div>
               {isPartial && (
-                <p className="font-chinese text-xs text-gray-light mt-3">
-                  部分延期：系學會確認後，勾選品項拆為子單延期，未勾選品項照原歸還日（
-                  <span className="font-english">
-                    {dueDate.getMonth() + 1} 月 {dueDate.getDate()} 日
-                  </span>
-                  ）歸還。
+                <p className="text-xs text-gray-light mt-3">
+                  {t(
+                    <>Partial extension: once the SA confirms, the checked items move to a sub-order and are extended; unchecked items are due on the original date (<span className="font-english">{dueDate.getMonth() + 1}/{dueDate.getDate()}</span>).</>,
+                    <>部分延期：系學會確認後，勾選品項拆為子單延期，未勾選品項照原歸還日（<span className="font-english">{dueDate.getMonth() + 1} 月 {dueDate.getDate()} 日</span>）歸還。</>
+                  )}
                 </p>
               )}
             </div>

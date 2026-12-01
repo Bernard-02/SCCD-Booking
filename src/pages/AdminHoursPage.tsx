@@ -80,7 +80,7 @@ export const dutyDiff = (rows: { id: number; staffId: number }[], desired: numbe
 })
 
 const AdminHoursPage: React.FC = () => {
-  const { confirm, ConfirmDialog } = useConfirmDialog()
+  const { confirm, confirmDialog } = useConfirmDialog()
   const { showToast, toastElement } = useToast()
   const [closed, setClosed] = useState<ClosedDate[]>([])
   const [blackouts, setBlackouts] = useState<Blackout[]>([])
@@ -281,7 +281,7 @@ const AdminHoursPage: React.FC = () => {
     if (n < 1 || n > daysInMonth) { cells.push(<div key={`e${i}`} className={cellCls} aria-hidden />); continue }
     const key = toDateKey(new Date(year, m, n))
     const c = closedByDay.get(key), b = blackoutOf(key)
-    const color = inRange(key) ? COLOR.range : c ? (c.kind === 'holiday' ? COLOR.holiday : COLOR.closed) : b ? COLOR.blackout : key === todayKey ? COLOR.today : isWeekendCol(i) ? COLOR.weekend : 'white'
+    const color = inRange(key) ? COLOR.range : c ? (c.kind === 'holiday' ? COLOR.holiday : COLOR.closed) : b ? COLOR.blackout : key === todayKey ? COLOR.today : isWeekendCol(i) ? COLOR.weekend : 'var(--color-white)'
     cells.push(
       <div
         key={key}
@@ -448,7 +448,7 @@ const AdminHoursPage: React.FC = () => {
             {/* 月曆本體：relative 讓日期小視窗以格子位置定位 */}
             <div ref={calRef} className="relative">
               <div className="grid grid-cols-7 w-full">
-                {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => <div key={i} className={cellCls} style={{ color: isWeekendCol(i) ? COLOR.weekend : 'white' }}>{d}</div>)}
+                {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => <div key={i} className={cellCls} style={{ color: isWeekendCol(i) ? COLOR.weekend : 'var(--color-white)' }}>{d}</div>)}
               </div>
               <div className="grid grid-cols-7 w-full" style={{ gridTemplateRows: `repeat(${rows}, 1fr)` }}>
                 {cells}
@@ -457,7 +457,7 @@ const AdminHoursPage: React.FC = () => {
               {pop && (
                 <div
                   ref={popRef}
-                  className="absolute z-20 w-72 p-4 max-md:!left-0 max-md:![transform:none] max-md:w-full bg-gray-darker border border-gray-mid rounded-2xl text-xs flex flex-col gap-4"
+                  className="absolute z-20 w-72 p-4 max-md:!left-0 max-md:![transform:none] max-md:w-full bg-gray-darker border-[1.5px] border-gray-mid rounded-2xl text-xs flex flex-col gap-4"
                   style={{ left: pop.left, top: pop.top, transform: pop.flip ? 'translateX(-100%)' : undefined }}
                 >
                   {popDay ? (
@@ -693,7 +693,7 @@ const AdminHoursPage: React.FC = () => {
           </section>
         </div>
       )}
-      <ConfirmDialog />
+      {confirmDialog}
       {toastElement}
     </div>
   )

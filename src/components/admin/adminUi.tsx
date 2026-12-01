@@ -4,9 +4,12 @@
  * 改狀態語彙時兩邊要一起動。
  */
 
-import { BTN, BTN_INVERT, BTN_OUTLINE, CHIP } from '@/components/common/btn'
+import { BADGE, BTN, BTN_INVERT, BTN_OUTLINE, CHIP } from '@/components/common/btn'
+import { NAV_HOVER } from '@/components/common/navItem'
 import CloseButton from '../common/CloseButton'
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useDialogExit } from '@/hooks/useDialogExit'
+import { useEscClose } from '@/hooks/useEscClose'
 import { createPortal } from 'react-dom'
 import Calendar from '../Calendar'
 import { daysLabel, toDateKey } from '../../utils/timeUtils'
@@ -25,7 +28,7 @@ export const STATUS_META: Record<OrderStatus, { zh: string; color: string }> = {
   canceled: { zh: '已取消', color: 'var(--color-gray-light)' }
 }
 
-export const BOOKING_TYPE_META: Record<string, { zh: string }> = {
+const BOOKING_TYPE_META: Record<string, { zh: string }> = {
   little: { zh: '小量' },
   'mass-personal': { zh: '大量 - 個人' },
   'mass-group': { zh: '大量 - 團體' }
@@ -68,7 +71,7 @@ export const StatusChip: React.FC<{ status: OrderStatus; awaitingPickup?: boolea
 }
 
 /** 線框動作鈕（訂單頁收押金／歸還、重試）：停用靠 disabled 屬性（BTN 20%） */
-export const actionBtn = `px-3 py-1 inline-flex items-center justify-center rounded-lg text-xs whitespace-nowrap ${BTN_OUTLINE}`
+export const actionBtn = `px-3 py-1.75 max-md:py-1.5 inline-flex items-center justify-center rounded-lg text-xs leading-none whitespace-nowrap ${BTN_OUTLINE}` // leading-none：高 30（加之前 29.6）
 
 /** 表單輸入框樣式（深色透明底＋聚焦白框） */
 export const inputCls =
@@ -76,7 +79,7 @@ export const inputCls =
 
 // ---- 工具列（訂單／設備管理等清單頁共用，2026-10-24 定）：預設 gray-dark 底白字（同前台 BTN_TOOL）、active（展開中／有生效篩選／選中分頁）與 hover＝白底黑字 ----
 export const toolBtn = (active: boolean) =>
-  `h-9 rounded-lg text-xs whitespace-nowrap ${active ? 'bg-white text-black cursor-pointer' : `bg-gray-dark text-white ${BTN_INVERT}`}`
+  `h-9 rounded-lg text-xs leading-none whitespace-nowrap ${active ? 'bg-white text-black cursor-pointer' : `bg-gray-dark text-white ${BTN_INVERT}`}`
 // icon＋文字：icon 側 padding 少 4px
 export const textBtn = (active: boolean) => `${toolBtn(active)} inline-flex items-center pl-2 pr-3 gap-1.5 font-chinese`
 // 列內的 icon 動作鈕（修改等）：白底黑 icon 方形（同前台的白色按鈕，hover 變淡）
@@ -186,9 +189,7 @@ export function CountTabs<K extends string>({ tabs, value, counts, onChange }: {
             className={`group ${toolBtn(active)} pl-3 pr-2 flex items-center gap-2 font-chinese ${active ? 'font-bold' : ''}`}
           >
             {t.zh}
-            <span className={`min-w-5 h-5 px-1.5 inline-flex items-center justify-center rounded-lg text-2xs font-english font-normal ${
-              active ? 'bg-gray-light' : 'bg-white/10 opacity-70 group-hover:bg-gray-light group-hover:opacity-100'
-            }`}>
+            <span className={`${BADGE} ${active ? 'bg-gray-light' : 'bg-gray-mid group-hover:bg-gray-light'}`}>
               {counts[t.key] ?? 0}
             </span>
           </button>
@@ -306,22 +307,20 @@ export const FormDialog: React.FC<{
   wide?: boolean
   children: React.ReactNode
 }> = ({ title, subtitle, confirmZh = '確定', busy, canConfirm = true, onConfirm, onCancel, wide, children }) => {
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onCancel() }
-    window.addEventListener('keydown', esc)
-    return () => window.removeEventListener('keydown', esc)
-  }, [onCancel])
+  useEscClose(true, onCancel)
   const ok = canConfirm && !busy
   useEnterConfirm(true, onConfirm, ok)
+  const exitRef = useDialogExit() // 關掉時播反向動畫
+
   return createPortal(
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80"
+      ref={exitRef}
+      className="dialog-backdrop fixed inset-0 z-[9999] flex items-center justify-center bg-black/80"
       onClick={onCancel}
     >
       <div
-        className={`relative bg-gray-darker border border-gray-mid ${wide ? 'max-w-2xl' : 'max-w-lg'} w-full mx-4 rounded-2xl max-md:max-h-[calc(100dvh-2rem)] max-md:overflow-y-auto`}
+        className={`dialog-box relative bg-gray-darker border-[1.5px] border-gray-mid ${wide ? 'max-w-2xl' : 'max-w-lg'} w-full mx-4 rounded-2xl max-md:max-h-[calc(100dvh-2rem)] max-md:overflow-y-auto`}
         onClick={e => e.stopPropagation()}
-        style={{ animation: 'fadeIn 0.2s ease-out' }}
       >
         <CloseButton onClick={onCancel} className="absolute top-6 right-6" />
         <div className="px-6 pt-6 pr-14">
@@ -522,7 +521,8 @@ export function Select<V extends string | number>({
           id={listId}
           role="listbox"
           style={pos}
-          className={`fixed z-[10000] max-h-80 overflow-y-auto p-1 ${searchable ? 'pt-0' : ''} bg-gray-darker border border-gray-mid rounded-lg text-xs`}
+          // 外框 16px（下拉選單＝彈窗那級，2026-12-01）；裡面的選項與搜尋框 12px＝外框 16px − 內距 4px（圓框裡的圓框，CLAUDE.md 圓角規則）
+          className={`fixed z-[10000] max-h-80 overflow-y-auto p-1 ${searchable ? 'pt-0' : ''} bg-gray-darker border border-gray-mid rounded-2xl text-xs`}
         >
           {searchable && (
             // sticky：清單捲動時搜尋框留在頂端。清單的上內距改由這列的 pt-1 補（清單 pt-0），列才從 0 開始、
@@ -543,7 +543,7 @@ export function Select<V extends string | number>({
                   placeholder={searchPlaceholder}
                   aria-controls={listId}
                   aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
-                  className="h-9 w-full pl-9 pr-3 rounded-lg bg-gray-dark focus:bg-gray-mid text-xs text-white placeholder:text-gray-light outline-none font-chinese"
+                  className="h-9 w-full pl-9 pr-3 rounded-xl bg-gray-dark focus:bg-gray-mid text-xs text-white placeholder:text-gray-light outline-none font-chinese"
                 />
               </label>
             </li>
@@ -565,7 +565,7 @@ export function Select<V extends string | number>({
                 onMouseEnter={() => !o.disabled && setActive(i)}
                 onMouseDown={e => e.preventDefault()} // 不搶走觸發鈕的焦點
                 onClick={() => choose(o)}
-                className={`flex items-center justify-between gap-6 pl-3 pr-2 py-2 rounded-lg whitespace-nowrap ${
+                className={`flex items-center justify-between gap-6 pl-3 pr-2 py-2 rounded-xl whitespace-nowrap ${
                   o.disabled ? 'text-white opacity-20 cursor-not-allowed' : 'text-white cursor-pointer'
                 } ${i === active ? 'bg-white/10' : ''}`}
               >
@@ -596,7 +596,7 @@ const parseKey = (k: string) => {
 }
 const fmtKey = (k: string) => k.replace(/-/g, '/')
 const FAR_PAST = new Date(2020, 0, 1) // 篩過去的訂單，不受前台「今天以後」的限制
-const popoverCls = 'absolute left-0 right-0 top-full mt-1 z-20 p-4 bg-gray-darker border border-gray-mid rounded-lg'
+const popoverCls = 'absolute left-0 right-0 top-full mt-1 z-20 p-4 bg-gray-darker border-[1.5px] border-gray-mid rounded-2xl'
 
 // 點外面／Esc 收起（Esc 不往外傳，開在對話框裡不會連對話框一起關）
 const useCloseOnOutside = (open: boolean, setOpen: (v: boolean) => void, ref: React.RefObject<HTMLElement>) => {
@@ -726,14 +726,14 @@ export const ImagePicker: React.FC<{
   return (
     <label
       title={src ? '更換圖片' : '選擇圖片'}
-      className={`group flex flex-col gap-3 cursor-pointer ${busy ? 'opacity-40 pointer-events-none' : ''}`}
+      className={`group flex flex-col gap-3 cursor-pointer ${busy ? 'opacity-20 pointer-events-none' : ''}`}
       style={{ width: size }}
     >
       <span className={`relative block ${radius} focus-within:ring-1 focus-within:ring-white`} style={{ height: size }}>
         {src ? (
           <>
             <img src={src} alt={alt} loading="lazy" className={`w-full h-full object-cover ${radius}`} />
-            <span className={`absolute inset-0 flex items-center justify-center ${radius} bg-black/60 opacity-0 group-hover:opacity-100`}>
+            <span className={`absolute inset-0 flex items-center justify-center ${radius} bg-black/80 opacity-0 group-hover:opacity-100`}>
               <span className="material-symbols-outlined text-white" style={{ fontSize: big ? '28px' : '18px' }}>photo_camera</span>
             </span>
           </>
@@ -804,7 +804,7 @@ export const Pager: React.FC<ReturnType<typeof usePager>['pager']> = ({ total, p
             key={n}
             onClick={() => onPage(n)}
             aria-current={n === page ? 'page' : undefined}
-            className={`${pageNum} ${n === page ? 'text-white bg-gray-dark' : 'text-gray-light hover:bg-gray-dark hover:text-white'}`}
+            className={`${pageNum} ${n === page ? 'text-white bg-gray-dark' : `text-gray-light ${NAV_HOVER}`}`}
           >
             {n + 1}
           </button>

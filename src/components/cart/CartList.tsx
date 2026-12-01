@@ -6,12 +6,11 @@
 import { BTN, BTN_OUTLINE, CHIP, TAP } from '@/components/common/btn'
 import React, { useState, useEffect } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { createPortal } from 'react-dom'
+import ImageLightbox from '../common/ImageLightbox'
 import type { CartItem, BookingType } from '../../types/equipment'
 import { useCart } from '../../hooks/useCart'
 import { useAuth } from '../../contexts/AuthContext'
 import { useItemImages, useItemName } from '../../services/equipmentService'
-import { useConfirmDialog } from '../../hooks/useConfirmDialog'
 import BookingDetailsDialog, { type BookingDetailsData } from '../common/BookingDetailsDialog'
 import DateEditDialog from './DateEditDialog'
 import { useDateGroups, type DateGroup } from './useDateGroups'
@@ -93,7 +92,6 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
   const { getOriginalQuantity, getCartQuantity, bundles } = useCart()
   // 加入購物車時存的是當下的圖片網址；顯示一律用後台最新的（含已下架／關閉的）
   const images = useItemImages()
-  const { ConfirmDialog } = useConfirmDialog()
   // 手機（md 以下）每張單的排法不同（2026-11-20 Bernard 定）：日期那一行＝日期（點了照這個日期去加東西）＋借用資訊鈕＋展開鈕，
   // 下一行＝標籤＋這張單的押金；品項是圖片、名稱／押金上下排、名稱右邊 − 數量 ＋（有框）
   const mobile = useIsMobile()
@@ -275,13 +273,14 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
     calcBundles(items, bundles).units >= limit
 
   return (
-    <div className="w-full">
+    // 空的時候撐滿外層捲動區，提示放在剩下那塊的正中間
+    <div className={`w-full ${cart.length === 0 ? 'h-full' : ''}`}>
       {cart.length === 0 && (
-        <div className="flex flex-col items-center justify-center min-h-[50vh] pointer-events-none">
+        <div className="h-full flex flex-col items-center justify-center pointer-events-none">
           <p className="text-sm text-white">
             {t('This list is empty.', '此清單是空的。')}
             {/* 訪客導去登入頁（登入後預設落在型錄）；已登入直接去型錄。容器 pointer-events: none，連結要自己開回來 */}
-            <Link to={isAuthenticated ? '/catalog' : '/'} className="ml-1 underline underline-offset-4 hover:opacity-50 pointer-events-auto">
+            <Link to={isAuthenticated ? '/catalog' : '/'} className="ml-1 font-bold hover:opacity-50 pointer-events-auto">
               {isAuthenticated ? t('Start renting', '開始租借') : t('Log in to start renting', '登入以開始租借')}
             </Link>
           </p>
@@ -375,9 +374,14 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
             aria-label={mobile ? (filled ? t('Booking details (filled)', '借用資訊（已填）') : t('Fill in booking details', '填寫借用資訊')) : undefined}
             className={`flex items-center justify-center gap-1 rounded-lg ${mobile ? 'relative shrink-0 w-9 h-9 after:absolute after:-inset-1' : 'pl-2 pr-3 py-1'} ${filled ? 'bg-green' : 'bg-yellow'} ${BTN}`}
           >
-            <span className={`material-symbols-outlined ${isExpired ? 'text-gray-light' : 'text-black'}`} style={{ fontSize: '20px' }}>
-              {filled ? 'check' : 'description'}
-            </span>
+            {filled ? (
+              // 有底色的勾＝方頭方角、粗線（2026-12-01 Bernard；自架的 Material 字型沒有 wght 軸，check 調不粗，所以自己畫）
+              <svg viewBox="0 0 24 24" className={`w-5 h-5 shrink-0 ${isExpired ? 'text-gray-light' : 'text-black'}`} fill="none" stroke="currentColor" strokeWidth="2.75" aria-hidden="true">
+                <path d="M4.75 12.5l4.5 4.5 10-10" />
+              </svg>
+            ) : (
+              <span className={`material-symbols-outlined ${isExpired ? 'text-gray-light' : 'text-black'}`} style={{ fontSize: '20px' }}>description</span>
+            )}
             {!mobile && (
               <span className={`text-xs whitespace-nowrap ${isExpired ? 'text-gray-light' : 'text-black'}`}>
                 {filled ? t('Filled', '資訊已填') : t('Details', '借用資訊')}
@@ -394,7 +398,7 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
               {/* Checkbox - 過期訂單也可以被選中用於刪除；invisible 讓隱藏時不能點也不能 tab 到 */}
               <button
                 onClick={toggleSelect}
-                className={`absolute -left-9 top-1/2 -translate-y-1/2 flex items-center justify-center cursor-pointer transition-[opacity,visibility] duration-300 ease-in-out ${selectMode ? 'opacity-100 visible' : 'opacity-0 invisible'}`}
+                className={`absolute -left-9 top-1/2 -translate-y-1/2 flex items-center justify-center cursor-pointer after:absolute after:-inset-2.5 transition-[opacity,visibility] duration-300 ease-in-out ${selectMode ? 'opacity-100 visible' : 'opacity-0 invisible'}`}
                 aria-label={isSelected ? '取消選取' : '選取'}
               >
                 <span
@@ -405,9 +409,9 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
                 </span>
               </button>
 
-              {/* 時間。手機 16px（這頁最大的字）；點日期＝照這個日期去加東西（桌機是第二行的「新增」鈕），不能加的時候就只是字。
+              {/* 時間。手機 text-sm（14px）；點日期＝照這個日期去加東西（桌機是第二行的「新增」鈕），不能加的時候就只是字。
                   手機選取模式：整組右移 36px 後這一行放不下（日期會折行），所以收掉 › 與借用資訊鈕，點日期改成選取這張單 */}
-              <h3 className={`font-english ${mobile ? 'flex-1 min-w-0 text-[1rem]' : 'text-xl'} ${tone}`}>
+              <h3 className={`font-english ${mobile ? 'flex-1 min-w-0 text-sm' : 'text-xl'} ${tone}`}>
                 {mobile && (selectMode || !isAddDisabled) ? (
                   <button onClick={selectMode ? toggleSelect : addMore} className="flex items-center text-left cursor-pointer">
                     <span>{dateText}</span>
@@ -444,14 +448,9 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
 
             {/* 第二行：Tags + 填寫資訊按鈕 + Add 按鈕；手機：Tags + 這張單的押金 */}
             <div className="flex flex-wrap items-center gap-3 py-4 max-md:gap-2 max-md:py-2">
-              {/* 類別標籤 (SPC 空間 / EQPT 設備) */}
+              {/* 類別＋租借類型併成一個標籤：設備・小量／空間・團體（2026-12-01 Bernard，原本兩個；分隔號同送出確認視窗） */}
               <span className={`${CHIP} bg-gray-dark ${isExpired ? 'text-gray-light' : 'text-white'}`}>
-                {t(categoryLabel.en, categoryLabel.zh)}
-              </span>
-
-              {/* 租借類型標籤 (個人/團體 或 小量/大量) */}
-              <span className={`${CHIP} bg-gray-dark ${isExpired ? 'text-gray-light' : 'text-white'}`}>
-                {t(bookingTypeLabel.en, bookingTypeLabel.zh)}
+                {t(`${categoryLabel.en} · ${bookingTypeLabel.en}`, `${categoryLabel.zh}・${bookingTypeLabel.zh}`)}
               </span>
 
               {/* 湊成的組合（押金以組計、算 1 件）；組合名稱只有後台填的中文。
@@ -492,7 +491,7 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
               {/* 靠右：桌機是操作按鈕（借用資訊、新增），手機是這張單的押金 */}
               <div className="ml-auto flex items-center gap-3">
                 {mobile ? (
-                  <span className={`font-english text-[1rem] ${tone}`}>{depositText}</span>
+                  <span className={`font-english text-sm ${tone}`}>{depositText}</span>
                 ) : (
                   <>
                     {detailsBtn}
@@ -517,7 +516,7 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
                   onClick={() => handleEditDate(group.startDate, group.endDate, dateKey, group.category, bookingType)}
                   aria-label={t('Edit Date', '編輯日期')}
                   title={t('Edit Date', '編輯日期')}
-                  className="flex items-center justify-center w-8 h-8 rounded-lg text-black hover:opacity-50 cursor-pointer"
+                  className={`relative flex items-center justify-center w-8 h-8 rounded text-black after:absolute after:-inset-1.5 ${BTN}`}
                 >
                   <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>edit</span>
                 </button>
@@ -529,7 +528,7 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
             <Collapse open={isExpanded}>
               <div
                 ref={el => { if (el) el.inert = isExpired }}
-                className={isExpired ? 'opacity-30 pointer-events-none' : ''}
+                className={isExpired ? 'opacity-20 pointer-events-none' : ''}
               >
                 {group.category === 'space' ? (
                   // Space 項目渲染
@@ -592,8 +591,8 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
 
                           {/* 名稱（區域 + 所有編號） */}
                           <div>
-                            <div className="font-chinese text-sm text-white">
-                              {areaName}（{blockIds.join('、')}）
+                            <div className="text-sm text-white">
+                              {areaName}{t(' (', '（')}<span className="font-english">{blockIds.join(t(', ', '、'))}</span>{t(')', '）')}
                             </div>
                             {takenIds.length > 0 && (
                               <TakenNote>
@@ -764,34 +763,8 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
         )
       })}
 
-      {/* 圖片預覽 Modal - 與 EquipmentGrid 相同樣式 */}
-      {previewImage && createPortal(
-        <div
-          className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center py-20"
-          onClick={() => setPreviewImage(null)}
-        >
-          {/* 關閉按鈕 */}
-          <button
-            onClick={() => setPreviewImage(null)}
-            className={`absolute top-20 right-8 text-white text-xl font-normal z-10 ${BTN}`}
-            aria-label="關閉"
-          >
-            ×
-          </button>
-
-          {/* 圖片 */}
-          <img
-            src={previewImage}
-            alt="設備圖片"
-            className="max-w-full max-h-full object-contain"
-            onClick={(e) => e.stopPropagation()}
-          />
-        </div>,
-        document.body
-      )}
-
-      {/* 確認對話框 */}
-      <ConfirmDialog />
+      {/* 圖片預覽 */}
+      {previewImage && <ImageLightbox src={previewImage} alt={t('Equipment image', '設備圖片')} onClose={() => setPreviewImage(null)} />}
 
       {/* 借用資訊對話框 */}
       <BookingDetailsDialog

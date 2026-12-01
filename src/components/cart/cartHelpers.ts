@@ -9,7 +9,7 @@ import { SHIFT_RE } from '../../utils/bundleUtils'
 import { shiftPassed } from '../../utils/timeUtils'
 
 /** 購物車 localStorage key 前綴（連字號，非底線） */
-export const CART_STORAGE_KEY = 'sccd-rental-cart'
+const CART_STORAGE_KEY = 'sccd-rental-cart'
 
 /** 購物車依學號分開存（sccd-rental-cart_{學號}），換人登入各看各的；訪客（未登入）沒有購物車＝null */
 export const cartKey = (): string | null => {
@@ -82,14 +82,7 @@ export const AREA_IMAGE_MAP: Record<string, string> = {
 export const FALLBACK_BLOCK_IMAGE = '/Images/A5F Numbered Area.webp'
 
 /** 格式化日期為 YYYY/MM/DD */
-export const formatDate = (dateString: string): string => {
-  const date = new Date(dateString)
-  return date.toLocaleDateString('zh-TW', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit'
-  })
-}
+export const formatDate = (dateString: string): string => formatYmd(new Date(dateString))
 
 /**
  * 由格子代號推導所屬區域（純函式，與 SVG 的地理配置綁定）

@@ -7,7 +7,9 @@
  */
 
 import { BTN } from '@/components/common/btn'
-import React, { useEffect } from 'react'
+import React from 'react'
+import { useDialogExit } from '@/hooks/useDialogExit'
+import { useEscClose } from '@/hooks/useEscClose'
 import CloseButton from './CloseButton'
 import { createPortal } from 'react-dom'
 import { useT } from '../../stores/langStore'
@@ -30,6 +32,8 @@ interface ConfirmDialogProps {
   confirmDisabled?: boolean
   hideCancel?: boolean
   closeOnly?: boolean
+  solidConfirm?: boolean // 確認鈕實心白底（清單頁送出前的確認，2026-11-30）；其餘照舊只有字
+  wide?: boolean         // 寬一點（max-w-2xl）：內容是品項清單時
 }
 
 const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
@@ -48,34 +52,17 @@ const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   children,
   confirmDisabled = false,
   hideCancel = false,
-  closeOnly = false
+  closeOnly = false,
+  solidConfirm = false,
+  wide = false
 }) => {
   const t = useT()
   // Enter＝確認；危險動作（刪除、取消訂單）要用點的。危險／純資訊的視窗也要佔住最上層（只是不做事）：
   // 疊在表單對話框上面時（例：修改組合裡按刪除），Enter 才不會被底下那個表單收走、直接存檔
   useEnterConfirm(isOpen, closeOnly || variant === 'danger' ? undefined : onConfirm, !confirmDisabled)
-  // 按 ESC 鍵關閉對話框
-  useEffect(() => {
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
-        onCancel()
-      }
-    }
-    window.addEventListener('keydown', handleEsc)
-    return () => window.removeEventListener('keydown', handleEsc)
-  }, [isOpen, onCancel])
+  useEscClose(isOpen, onCancel, true) // Esc 關閉＋鎖背景捲動
 
-  // 阻止背景滾動
-  useEffect(() => {
-    if (isOpen) {
-      document.body.style.overflow = 'hidden'
-    } else {
-      document.body.style.overflow = ''
-    }
-    return () => {
-      document.body.style.overflow = ''
-    }
-  }, [isOpen])
+  const exitRef = useDialogExit() // 關掉時播反向動畫
 
   if (!isOpen) return null
 
@@ -85,14 +72,14 @@ const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80"
+      ref={exitRef}
+      className="dialog-backdrop fixed inset-0 z-[9999] flex items-center justify-center bg-black/80"
       onClick={onCancel}
     >
       {/* 對話框容器 */}
       <div
-        className="relative bg-gray-darker border border-gray-mid max-w-lg w-full mx-4 flex flex-col rounded-2xl"
+        className={`dialog-box relative bg-gray-darker border-[1.5px] border-gray-mid ${wide ? 'max-w-2xl' : 'max-w-lg'} w-full mx-4 flex flex-col rounded-2xl`}
         onClick={(e) => e.stopPropagation()}
-        style={{ animation: 'fadeIn 0.2s ease-out' }}
       >
         {/* 右上 X＝取消（2026-11-01 起所有彈窗統一） */}
         <CloseButton onClick={onCancel} label={t('Close', '關閉')} className="absolute top-6 right-6" />
@@ -119,7 +106,7 @@ const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
         </div>
 
         {/* 按鈕區 */}
-        <div className="px-6 py-4 flex justify-end gap-6">
+        <div className="px-6 py-4 flex justify-end items-center gap-6">
           {/* 取消按鈕 */}
           {!hideCancel && (
             <button
@@ -134,27 +121,13 @@ const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
           <button
             onClick={onConfirm}
             disabled={confirmDisabled}
-            className={`${getConfirmButtonTextColor()} ${BTN}`}
+            className={`${solidConfirm ? 'h-9 px-4 rounded-lg bg-white text-black' : getConfirmButtonTextColor()} ${BTN}`}
           >
             <span className="text-xs">{t(confirmText, confirmTextZh)}</span>
           </button>
         </div>
         </>)}
       </div>
-
-      {/* 淡入動畫 */}
-      <style>{`
-        @keyframes fadeIn {
-          from {
-            opacity: 0;
-            transform: scale(0.95);
-          }
-          to {
-            opacity: 1;
-            transform: scale(1);
-          }
-        }
-      `}</style>
     </div>,
     document.body
   )

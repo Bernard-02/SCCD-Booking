@@ -44,7 +44,7 @@ const BookingResourcesPage = () => {
             {/* 空間卡片 */}
             <Link
               to="/space"
-              {...slideIn('space', 'card-slide-in', 'border border-white relative overflow-hidden rounded-2xl group cursor-pointer block h-full hover:border-transparent')}
+              {...slideIn('space', 'card-slide-in', 'border-[1.5px] border-white relative overflow-hidden rounded-2xl group cursor-pointer block h-full hover:border-transparent')}
               style={{ padding: '2rem', aspectRatio: '4/5' }}
             >
               {/* 背景圖片 */}
@@ -57,11 +57,7 @@ const BookingResourcesPage = () => {
               </div>
               {/* Gradient overlay */}
               <div
-                className="absolute inset-0 opacity-0 group-hover:opacity-100"
-                style={{
-                  background:
-                    'linear-gradient(to top, rgba(0, 0, 0, 0.8), transparent)',
-                }}
+                className="absolute inset-0 opacity-0 group-hover:opacity-100 bg-linear-to-t from-black/80 to-transparent"
               ></div>
               {/* 文字內容 */}
               <div className="relative z-10 h-full flex flex-col justify-end">
@@ -72,7 +68,7 @@ const BookingResourcesPage = () => {
             {/* 設備卡片 */}
             <Link
               to="/equipment"
-              {...slideIn('equipment', 'card-slide-in', 'border border-white relative overflow-hidden rounded-2xl group cursor-pointer block h-full hover:border-transparent')}
+              {...slideIn('equipment', 'card-slide-in', 'border-[1.5px] border-white relative overflow-hidden rounded-2xl group cursor-pointer block h-full hover:border-transparent')}
               style={{ padding: '2rem', aspectRatio: '4/5' }}
             >
               {/* 背景圖片 */}
@@ -85,11 +81,7 @@ const BookingResourcesPage = () => {
               </div>
               {/* Gradient overlay */}
               <div
-                className="absolute inset-0 opacity-0 group-hover:opacity-100"
-                style={{
-                  background:
-                    'linear-gradient(to top, rgba(0, 0, 0, 0.8), transparent)',
-                }}
+                className="absolute inset-0 opacity-0 group-hover:opacity-100 bg-linear-to-t from-black/80 to-transparent"
               ></div>
               {/* 文字內容 */}
               <div className="relative z-10 h-full flex flex-col justify-end">

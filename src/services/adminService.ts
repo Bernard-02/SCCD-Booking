@@ -71,7 +71,7 @@ export const CLOSED_KIND_ZH: Record<ClosedKind, string> = {
 export interface ClosedDate { day: string; reason: string | null; kind?: ClosedKind; shift?: ClosedShift } // kind、shift：SQL 執行前不存在
 export interface Blackout { id: number; start_date: string; end_date: string; reason: string | null }
 
-export interface StaffDuty { id: number; weekday: number; start_time: string; end_time: string }
+interface StaffDuty { id: number; weekday: number; start_time: string; end_time: string }
 export interface StaffMember {
   id: number
   name: string
@@ -180,7 +180,7 @@ export interface Member {
   dues_paid?: boolean // 系學會費：沒繳不能送單（rules-2026-11.sql）
 }
 
-export type MemberFields = Pick<Member, 'grade' | 'class_name' | 'role' | 'on_leave' | 'is_transfer' | 'graduated' | 'dues_paid'>
+type MemberFields = Pick<Member, 'grade' | 'class_name' | 'role' | 'on_leave' | 'is_transfer' | 'graduated' | 'dues_paid'>
 
 // 畢業生帳號不刪，累積會破千：分段抓（fetchAllRows）
 export async function listMembers(): Promise<Member[]> {
@@ -291,7 +291,7 @@ async function insertNotifications(rows: NewNotification[]): Promise<NotifyResul
 
 /** 全站通知：發給所有非管理員帳號（type 'announcement'）；目前由公休日 template 觸發。
  *  收件人分段抓（fetchAllRows），破千也不漏 */
-export async function broadcastNotification(message: string): Promise<NotifyResult> {
+async function broadcastNotification(message: string): Promise<NotifyResult> {
   let ids: { id: string }[]
   try {
     ids = await fetchAllRows<{ id: string }>((from, to) =>

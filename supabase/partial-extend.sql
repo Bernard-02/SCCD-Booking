@@ -53,7 +53,7 @@ begin
               and o2.id <> v_order.id
               and o2.status in ('pending', 'in-progress', 'overdue')
               and o2.start_date <= v_order.end_date + p_days
-              and o2.end_date >= v_order.end_date + 1), 0)
+              and (o2.end_date >= v_order.end_date + 1 or o2.status = 'overdue')), 0)
     else
       not exists (
         select 1
@@ -64,7 +64,7 @@ begin
           and o2.id <> v_order.id
           and o2.status in ('pending', 'in-progress', 'overdue')
           and o2.start_date <= v_order.end_date + p_days
-          and o2.end_date >= v_order.end_date + 1)
+          and (o2.end_date >= v_order.end_date + 1 or o2.status = 'overdue'))
     end
   from public.order_items oi
   where oi.order_id = v_order.id;
@@ -245,7 +245,7 @@ begin
           and o.id <> v_order.id
           and o.status in ('pending', 'in-progress', 'overdue')
           and o.start_date <= v_new_end
-          and o.end_date >= v_order.end_date + 1;
+          and (o.end_date >= v_order.end_date + 1 or o.status = 'overdue');
 
       if v_item.quantity > coalesce(v_stock, 0) - v_reserved then
         v_conflicts := v_conflicts || v_item.name;
@@ -260,7 +260,7 @@ begin
           and o.id <> v_order.id
           and o.status in ('pending', 'in-progress', 'overdue')
           and o.start_date <= v_new_end
-          and o.end_date >= v_order.end_date + 1
+          and (o.end_date >= v_order.end_date + 1 or o.status = 'overdue')
       ) then
         v_conflicts := v_conflicts || v_item.name;
       end if;

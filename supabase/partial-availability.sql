@@ -5,6 +5,7 @@
 
 -- 各設備每天被生效訂單佔用的件數（只回有佔用的天）
 -- 分時段的設備（雷切機）只佔選的那幾天：order_items.days（orders-rpc.sql 加的欄位，要先貼那支），null＝整段每一天
+-- 逾期沒還的單一直佔到還回來（2026-12-01 Bernard）：過了歸還日，查詢區間裡每一天都算
 create or replace function public.equipment_reserved_daily(p_start date, p_end date)
 returns table(item_id text, day date, reserved bigint)
 language sql
@@ -14,11 +15,12 @@ as $$
   select oi.item_id, d.day::date as day, sum(oi.quantity)::bigint as reserved
   from public.order_items oi
   join public.orders o on o.id = oi.order_id
-  cross join lateral generate_series(greatest(o.start_date, p_start), least(o.end_date, p_end), interval '1 day') as d(day)
+  cross join lateral generate_series(greatest(o.start_date, p_start),
+    case when o.status = 'overdue' then p_end else least(o.end_date, p_end) end, interval '1 day') as d(day)
   where oi.item_type = 'equipment'
     and o.status in ('pending', 'in-progress', 'overdue')
     and o.start_date <= p_end
-    and o.end_date >= p_start
+    and (o.end_date >= p_start or o.status = 'overdue')
     and (oi.days is null or d.day::date = any(oi.days))
   group by oi.item_id, d.day
   order by oi.item_id, d.day;
@@ -34,9 +36,10 @@ as $$
   select distinct oi.item_id, d.day::date as day
   from public.order_items oi
   join public.orders o on o.id = oi.order_id
-  cross join lateral generate_series(greatest(o.start_date, p_start), least(o.end_date, p_end), interval '1 day') as d(day)
+  cross join lateral generate_series(greatest(o.start_date, p_start),
+    case when o.status = 'overdue' then p_end else least(o.end_date, p_end) end, interval '1 day') as d(day)
   where oi.item_type in ('space-block', 'classroom')
     and o.status in ('pending', 'in-progress', 'overdue')
     and o.start_date <= p_end
-    and o.end_date >= p_start;
+    and (o.end_date >= p_start or o.status = 'overdue');
 $$;

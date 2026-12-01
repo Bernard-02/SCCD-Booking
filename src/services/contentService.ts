@@ -18,7 +18,7 @@ const listeners = new Set<(rows: Rows) => void>()
 const toRows = (data: { key: string; zh: string | null; en: string | null }[] | null): Rows =>
   Object.fromEntries((data ?? []).map(r => [r.key, { zh: r.zh ?? '', en: r.en ?? '' }]))
 
-export async function fetchSiteContent(): Promise<Rows> {
+async function fetchSiteContent(): Promise<Rows> {
   if (cache) return cache
   if (inflight) return inflight
   inflight = (async () => {
@@ -91,7 +91,7 @@ const toSections = (data: SectionRow[] | null): SectionRows => {
 }
 const SECTION_COLS = 'page, position, title_zh, title_en, blocks'
 
-export async function fetchSiteSections(): Promise<SectionRows> {
+async function fetchSiteSections(): Promise<SectionRows> {
   if (secCache) return secCache
   if (secInflight) return secInflight
   secInflight = (async () => {

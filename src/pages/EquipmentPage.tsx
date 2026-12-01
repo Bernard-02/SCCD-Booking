@@ -14,6 +14,7 @@ import { navItemCls } from '../components/common/navItem'
 import Footer from '../components/layouts/Footer'
 import EquipmentGrid from '../components/equipment/EquipmentGrid'
 import EquipmentStatus from '../components/equipment/EquipmentStatus'
+import { StatusLegend, ViewToggle, type View } from '../components/common/DailyStatus'
 import DatePickerBar from '../components/DatePickerBar'
 import { EQUIPMENT_CATEGORIES } from '../types/equipment'
 import type { BookingType } from '../types/equipment'
@@ -64,27 +65,7 @@ const EquipmentPage: React.FC = () => {
   const [legendOpen, setLegendOpen] = useState(false) // lg 以下才有作用
 
   // 檢視切換（2026-11-14）：清單＝原本的型錄（選數量、加入清單）；現況＝設備 × 日期，一眼看每天還能借幾個（EquipmentStatus）
-  const [view, setView] = useState<'list' | 'status'>('list')
-  const VIEWS = [['list', 'view_list', 'List', '清單'], ['status', 'calendar_view_week', 'Availability', '現況']] as const
-  // 桌機：兩顆併成一組，選中白底黑字、沒選中的 hover 也是白底黑字
-  const viewToggle = (
-    <div className="flex gap-1" role="group" aria-label={t('View', '檢視方式')}>
-      {VIEWS.map(([key, icon, en, zh]) => (
-        <button
-          key={key}
-          type="button"
-          onClick={() => setView(key)}
-          aria-pressed={view === key}
-          className={`${BTN_TOOL} ${view === key ? '!bg-white !text-black cursor-pointer' : BTN_INVERT}`}
-        >
-          <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>{icon}</span>
-          {t(en, zh)}
-        </button>
-      ))}
-    </div>
-  )
-  // lg 以下只放一顆：顯示的是「點了會換過去」的那個檢視
-  const [otherView, otherIcon, otherEn, otherZh] = VIEWS[view === 'list' ? 1 : 0]
+  const [view, setView] = useState<View>('list')
 
   // 搜尋名稱（lg 以下才有搜尋框；清單、現況都吃）
   const [search, setSearch] = useState('')
@@ -101,7 +82,8 @@ const EquipmentPage: React.FC = () => {
       <Header />
 
       <main className="flex-1 pt-[calc(var(--gutter)+4rem)] max-lg:pt-[calc(var(--gutter)+3rem)] flex flex-col overflow-hidden relative">
-        <div className="container flex flex-1 gap-6 overflow-hidden items-stretch pb-6 max-lg:flex-col max-lg:pb-3">
+        {/* 沒有下邊距：清單直接捲到日期列的上緣，間距由日期列自己的 padding 給（手機 2026-11-29、桌機 2026-11-30） */}
+        <div className="container flex flex-1 gap-6 overflow-hidden items-stretch max-lg:flex-col">
           {/* 左側欄位：20% */}
           {/* lg 以下 overflow-visible：分類那一排要伸進 container 的左右邊距（見下面 nav） */}
           <div className="w-[20%] max-lg:w-full flex-shrink-0 flex flex-col overflow-hidden max-lg:overflow-visible">
@@ -114,15 +96,7 @@ const EquipmentPage: React.FC = () => {
             {/* lg 以下（2026-11-19）：搜尋框＋切換檢視（一顆）＋狀態篩選。桌機沒有這列：切換鈕在右邊清單的右上角、圖例固定在左下 */}
             <div className="lg:hidden flex-shrink-0 flex items-center gap-2 md:mt-3">
               <SearchBox value={search} onChange={setSearch} placeholder={t('Search equipment', '搜尋設備')} className="flex-1 min-w-0" />
-              <button
-                type="button"
-                onClick={() => setView(otherView)}
-                aria-label={t(`Switch to ${otherEn}`, `切換到${otherZh}`)}
-                title={t(`Switch to ${otherEn}`, `切換到${otherZh}`)}
-                className={`${BTN_TOOL} !px-2 ${BTN_INVERT}`}
-              >
-                <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>{otherIcon}</span>
-              </button>
+              <ViewToggle view={view} onChange={setView} />
               {/* 圖例（狀態篩選）收著，這顆展開；有篩選時標粉點，收著也看得出來。狀態篩選只有清單有 */}
               {view === 'list' && (
               <button
@@ -207,12 +181,14 @@ const EquipmentPage: React.FC = () => {
                 </div>
                 </Collapse>
               </div>
+              {/* 現況的圖例：桌機放左下角、離底 24px（現況沒有日期列，貼底太低，2026-12-02 Bernard；同空間頁）；lg 以下在現況上方說明那行，EquipmentStatus 自己畫 */}
+              {view === 'status' && <StatusLegend available={false} className="max-lg:hidden flex-shrink-0 pb-6 flex flex-col items-start gap-3 text-white" />}
             </div>
           </div>
 
           {/* 右側欄位：80% - 可滾動；右上角（清單表頭上方的留白）放清單／現況切換 */}
           <div className="w-[80%] max-lg:w-full min-w-0 flex-1 relative flex flex-col overflow-hidden">
-            <div className="absolute top-3 right-0 z-10 max-lg:hidden">{viewToggle}</div>
+            <div className="absolute top-3 right-0 z-10 max-lg:hidden"><ViewToggle view={view} onChange={setView} /></div>
             <div className="flex-1 min-h-0 overflow-y-auto">
               {view === 'list'
                 ? <EquipmentGrid selectedCategory={selectedCategory} statusFilters={statusFilters} search={search} />
@@ -221,10 +197,8 @@ const EquipmentPage: React.FC = () => {
           </div>
         </div>
 
-        {/* 時間選擇欄 */}
-        <DatePickerBar
-          type="equipment"
-        />
+        {/* 時間選擇欄：現況看的是今天、跟選的日期無關，不顯示（2026-12-01 Bernard）；只藏起來、照樣掛著，購物車同步這些不中斷 */}
+        <div className={view === 'list' ? 'contents' : 'hidden'}><DatePickerBar type="equipment" /></div>
       </main>
 
       <Footer />

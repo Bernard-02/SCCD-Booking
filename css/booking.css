@@ -5,7 +5,7 @@
 .nav-arrow {
     background: none;
     border: none;
-    color: white;
+    color: var(--color-white);
     cursor: pointer;
     padding: 0.5rem;
     transition: transform 0.3s ease;
@@ -16,19 +16,6 @@
     align-items: center;
     justify-content: center;
     position: relative;
-}
-
-.nav-arrow .arrow-text { 
-    font-size: 1.25rem; 
-    line-height: 1;
-    user-select: none;
-    transition: transform 0.3s ease;
-}
-
-/* 讓左側箭頭以文字方向相反（利用旋轉）*/
-.nav-arrow.prev .arrow-text {
-    transform: rotate(180deg);
-    display: inline-block;
 }
 
 /* 隱藏的點擊區域 */
@@ -42,45 +29,6 @@
     background: transparent;
     cursor: pointer;
     z-index: 1;
-}
-
-/* 禁用的導航按鈕 */
-
-.nav-arrow:disabled:hover .arrow-text,
-.nav-arrow.opacity-30:hover .arrow-text {
-    transform: none;
-}
-
-.nav-arrow.prev:disabled:hover .arrow-text,
-.nav-arrow.prev.opacity-30:hover .arrow-text {
-    transform: rotate(180deg);
-}
-
-/* Hover 動畫效果 - 向上移動 */
-.nav-arrow:hover .arrow-text {
-    transform: translateY(-100%);
-}
-
-.nav-arrow.prev:hover .arrow-text {
-    transform: rotate(180deg) translateY(-100%);
-}
-
-/* 星期標題 - 更寬的間距 */
-.weekdays {
-    display: grid;
-    grid-template-columns: repeat(7, 1fr);
-    gap: 16px;
-    margin-bottom: 1rem;
-    flex-shrink: 0;
-    width: 100%;
-}
-
-.weekday {
-    text-align: center;
-    font-weight: 400;
-    font-size: 1rem;
-    color: white;
-    padding: 0.5rem 0;
 }
 
 /* 不可選的日期（過去／超出天數／封鎖期）- 灰色且不可互動
@@ -201,22 +149,6 @@
     color: var(--color-green) !important;
 }
 
-/* 同一天起租日 hover 預覽效果 - 保持 100% 綠色 */
-.cursor-pointer.same-day-hover-preview {
-    position: relative;
-}
-
-.cursor-pointer.same-day-hover-preview .date-number-text,
-.cursor-pointer.same-day-hover-preview .date-number-hidden {
-    color: var(--color-green) !important;
-}
-
-/* 起租日選擇了歸還日後 - 綠色數字 */
-.cursor-pointer.complete-line .date-number-text,
-.cursor-pointer.complete-line .date-number-hidden {
-    color: var(--color-green) !important;
-}
-
 /* 同一天選擇狀態 - 綠色數字 */
 .cursor-pointer.same-day-selected {
     position: relative;
@@ -243,12 +175,6 @@
 .extend-line-end .date-number-hidden {
     color: var(--color-green) !important;
 }
-
-/* 第3個數字（延期選項）- 移除顏色覆蓋，使用預設白色 */
-/* .extend-line-third .date-number-text,
-.extend-line-third .date-number-hidden {
-    color: var(--color-green) !important;
-} */
 
 /* 範圍內的數字（選中狀態）- 綠色數字 */
 .in-range-extend .date-number-text,

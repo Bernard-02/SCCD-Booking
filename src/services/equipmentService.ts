@@ -277,3 +277,24 @@ export async function fetchEquipmentReservedDaily(
   }
   return out
 }
+
+/** 設備現況展開的一筆借用（supabase/status-bookings.sql）。borrower 只有登入才有：「學號 王O明」；days＝分時段設備只佔的那幾天 */
+export interface EquipmentBooking {
+  quantity: number
+  start: string
+  end: string
+  days: string[] | null
+  status: 'pending' | 'in-progress' | 'overdue'
+  borrower: string | null
+}
+
+/** 該時段各設備的逐筆借用：item_id → 依起租日排的每一筆。RPC 還沒執行時會 throw，現況表就不給展開 */
+export async function fetchEquipmentBookings(startDate: string, endDate: string): Promise<Record<string, EquipmentBooking[]>> {
+  const { data, error } = await supabase.rpc('equipment_bookings', { p_start: startDate, p_end: endDate })
+  if (error) throw error
+  const out: Record<string, EquipmentBooking[]> = {}
+  for (const r of data as { item_id: string; quantity: number; start_date: string; end_date: string; days: string[] | null; status: EquipmentBooking['status']; borrower: string | null }[]) {
+    ;(out[r.item_id] ??= []).push({ quantity: r.quantity, start: r.start_date, end: r.end_date, days: r.days, status: r.status, borrower: r.borrower })
+  }
+  return out
+}

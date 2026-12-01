@@ -11,6 +11,7 @@ import { useAuth } from '../../contexts/AuthContext'
 import { autoImportHolidays } from '../../services/adminService'
 import { fetchBackendAccess } from '../../services/authService'
 import { navItemCls, NAV_ITEM } from '../common/navItem'
+import { BADGE } from '../common/btn'
 import { useAutoRefresh } from '../../hooks/useAutoRefresh'
 import { useLangStore, syncHtmlLang } from '../../stores/langStore'
 import { readLoginData, isLoginExpired } from '../../utils/authStorage'
@@ -129,7 +130,7 @@ const AdminLayout: React.FC = () => {
                   <span>{s.label}</span>
                   {/* 未讀數：同 CountTabs 的計數徽章（20px、圓角 8px），底色換未讀的粉紅；在通知頁上也顯示，按「全部已讀」才消 */}
                   {s.to === '/admin/notifications' && unread > 0 && (
-                    <span className="min-w-5 h-5 px-1.5 inline-flex items-center justify-center rounded-lg text-2xs font-english font-normal bg-pink text-black">
+                    <span className={`${BADGE} bg-pink text-black`}>
                       {unread}
                     </span>
                   )}

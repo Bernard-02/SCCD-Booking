@@ -32,6 +32,8 @@ import CloseButton from '../components/common/CloseButton'
 import { useConfirmDialog } from '../hooks/useConfirmDialog'
 import { useToast } from '../hooks/useToast'
 import { useAutoRefresh } from '../hooks/useAutoRefresh'
+import { useEscClose } from '../hooks/useEscClose'
+import { useDialogExit } from '../hooks/useDialogExit'
 import { useAuth } from '../contexts/AuthContext'
 
 const fmtDate = (d: string) => d?.slice(5).replace('-', '/') // 'YYYY-MM-DD' → 'MM/DD'
@@ -222,16 +224,16 @@ const CELL: Record<SortField, (o: AdminOrderRow, ctx: CellCtx) => React.ReactNod
         const days = overdueBusinessDays(o.end_date, closed)
         return (
           <div className="mt-1 font-chinese" style={{ color: 'var(--color-error)' }}>
-            逾期 {days} 營業日{days >= SUSPENSION_OVERDUE_DAYS ? '（達停權門檻）' : ''}
+            逾期 <span className="font-english">{days}</span> 營業日{days >= SUSPENSION_OVERDUE_DAYS ? '（達停權門檻）' : ''}
           </div>
         )
       })()}
       {o.status === 'pending' && o.pickup_slot && (
         <div className="mt-1 font-chinese text-gray-light leading-5">
           {!o.deposit_paid_at && o.deposit_date && o.deposit_slot && (
-            <div>繳 {slotLabel({ date: o.deposit_date, slot: o.deposit_slot })}</div>
+            <div>繳 <span className="font-english">{slotLabel({ date: o.deposit_date, slot: o.deposit_slot })}</span></div>
           )}
-          <div>取 {slotLabel({ date: o.pickup_date ?? o.start_date, slot: o.pickup_slot })}</div>
+          <div>取 <span className="font-english">{slotLabel({ date: o.pickup_date ?? o.start_date, slot: o.pickup_slot })}</span></div>
         </div>
       )}
     </td>
@@ -347,7 +349,7 @@ const AdminOrdersPage: React.FC = () => {
   const [action, setAction] = useState<{ order: AdminOrderRow; mode: AdminActionMode; handler?: string; noDefault?: boolean } | null>(null)
   const isAdmin = currentUser?.role === 'admin'
   const navigate = useNavigate()
-  const { confirm, ConfirmDialog } = useConfirmDialog()
+  const { confirm, confirmDialog } = useConfirmDialog()
   // 已封存＝學期結束清掉的單：預設不列，按工具列「已封存」只看這些
   const [showArchived, setShowArchived] = useState(false)
   // 經手人選單：值班中的幹部排前面並分組標示；沒人值班時就是一般清單（代班都選得到）
@@ -462,12 +464,8 @@ const AdminOrdersPage: React.FC = () => {
     if (url) setProof({ url, pdf: /\.pdf$/i.test(o.proof_path!), title: `${o.rental_number} 證明文件` })
     else showToast('讀取證明文件失敗')
   }
-  useEffect(() => {
-    if (!proof) return
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setProof(null) }
-    window.addEventListener('keydown', esc)
-    return () => window.removeEventListener('keydown', esc)
-  }, [proof])
+  useEscClose(!!proof, () => setProof(null))
+  const proofExitRef = useDialogExit() // 關掉時播反向動畫
 
   // 退回學生的延期申請：同學照原歸還日歸還，延期權不扣
   const rejectExtend = async (o: AdminOrderRow) => {
@@ -760,19 +758,19 @@ const AdminOrdersPage: React.FC = () => {
       )}
       {/* 證明文件：直接在畫面上看（點外面或 Esc 關閉）；手機的瀏覽器不一定能在頁面裡顯示 PDF，留一個另開分頁的連結 */}
       {proof && createPortal(
-        <div className="fixed inset-0 z-[9999] flex flex-col items-center justify-center gap-3 bg-black/80 p-6" onClick={() => setProof(null)}>
+        <div ref={proofExitRef} className="dialog-backdrop fixed inset-0 z-[9999] flex flex-col items-center justify-center gap-3 bg-black/80 p-6" onClick={() => setProof(null)}>
           <div className="w-full max-w-4xl flex items-center gap-4 text-xs text-white" onClick={e => e.stopPropagation()}>
             <span className="font-chinese mr-auto">{proof.title}</span>
             <a href={proof.url} target="_blank" rel="noopener noreferrer" className="font-chinese underline underline-offset-4 hover:opacity-50">另開分頁</a>
             <CloseButton onClick={() => setProof(null)} />
           </div>
           {proof.pdf
-            ? <iframe src={proof.url} title={proof.title} className="w-full max-w-4xl flex-1 min-h-0 rounded-xl bg-white" />
-            : <img src={proof.url} alt={proof.title} className="max-w-full flex-1 min-h-0 object-contain rounded-xl" onClick={e => e.stopPropagation()} />}
+            ? <iframe src={proof.url} title={proof.title} className="dialog-box w-full max-w-4xl flex-1 min-h-0 rounded-xl bg-white" />
+            : <img src={proof.url} alt={proof.title} className="dialog-box max-w-full flex-1 min-h-0 object-contain rounded-xl" onClick={e => e.stopPropagation()} />}
         </div>,
         document.body
       )}
-      <ConfirmDialog />
+      {confirmDialog}
       {toastElement}
     </div>
   )

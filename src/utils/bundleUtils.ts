@@ -11,13 +11,13 @@ export interface Bundle {
   items: { equipmentId: string; quantity: number }[] // 一組需要的品項與數量
 }
 
-export interface BundleLine {
+interface BundleLine {
   id: string
   quantity: number
   deposit: number // 單件押金
 }
 
-export interface BundleCalc {
+interface BundleCalc {
   units: number // 件數：每組算 1 件＋湊不成組的零件數量
   deposit: number // 押金（未 cap 5,000）
   sets: { bundle: Bundle; count: number }[] // 湊成的組

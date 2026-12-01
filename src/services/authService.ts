@@ -104,7 +104,7 @@ export async function signInWithGoogle(token: string, nonce: string): Promise<Lo
 }
 
 /** trigger 擋下時 Supabase 只回「Database error saving new user」，原因統一這樣講 */
-export const googleRejectMessage = () =>
+const googleRejectMessage = () =>
   tr(
     'Please sign in with your school Google account (@gm, gm1 or gm2.usc.edu.tw). Only accounts registered by the SA can sign in — contact the SA if you are not registered yet.',
     '請使用學校 Google 帳號（@gm／gm1／gm2.usc.edu.tw）登入；只有系學會登記過的帳號能登入，尚未登記請聯繫系學會'

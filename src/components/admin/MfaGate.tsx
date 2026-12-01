@@ -101,7 +101,7 @@ const MfaGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
         <button
           type="button"
           onClick={() => void logout()}
-          className="mt-3 min-h-11 self-center cursor-pointer text-sm text-gray-light underline underline-offset-4 hover:opacity-50"
+          className={`mt-3 min-h-11 self-center text-sm text-gray-light underline underline-offset-4 ${BTN}`}
         >
           登出
         </button>

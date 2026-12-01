@@ -3,7 +3,7 @@
  * 方便地使用 ConfirmDialog 組件
  */
 
-import { useState, useCallback, useMemo } from 'react'
+import { useState, useCallback } from 'react'
 import ConfirmDialog from '../components/common/ConfirmDialog'
 
 interface ConfirmOptions {
@@ -37,18 +37,13 @@ export const useConfirmDialog = () => {
     })
   }, [])
 
-  const handleConfirm = useCallback(() => {
+  const close = (value: boolean) => {
     setIsOpen(false)
-    resolver?.resolve(true)
-  }, [resolver])
+    resolver?.resolve(value)
+  }
 
-  const handleCancel = useCallback(() => {
-    setIsOpen(false)
-    resolver?.resolve(false)
-  }, [resolver])
-
-  // useMemo：元件型別固定，父層因其他 state 重 render 時對話框不會被卸載重掛（fadeIn 重跑、看起來跳兩次）
-  const ConfirmDialogComponent = useMemo(() => () => (
+  // 回傳元素不是元件：同一個 ConfirmDialog 一直掛著、只換 isOpen，父層重 render 不會卸載重掛（開的動畫重跑、看起來跳兩次）
+  const confirmDialog = (
     <ConfirmDialog
       isOpen={isOpen}
       title={options.title}
@@ -60,13 +55,10 @@ export const useConfirmDialog = () => {
       cancelText={options.cancelText}
       cancelTextZh={options.cancelTextZh}
       variant={options.variant}
-      onConfirm={handleConfirm}
-      onCancel={handleCancel}
+      onConfirm={() => close(true)}
+      onCancel={() => close(false)}
     />
-  ), [isOpen, options, handleConfirm, handleCancel])
+  )
 
-  return {
-    confirm,
-    ConfirmDialog: ConfirmDialogComponent
-  }
+  return { confirm, confirmDialog }
 }

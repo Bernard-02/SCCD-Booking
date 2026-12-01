@@ -54,7 +54,7 @@ const AdminEquipmentPage: React.FC = () => {
   const [dialog, setDialog] = useState<Dialog | null>(null)
   // 新增組合鈕在標題列，用旗標叫 BundleManager 開它的對話框；值＝預填品項（[]＝空白新增，選取模式「組成組合」＝勾選的設備）
   const [addingBundle, setAddingBundle] = useState<false | { equipmentId: string; quantity: number }[]>(false)
-  const { confirm, ConfirmDialog } = useConfirmDialog()
+  const { confirm, confirmDialog } = useConfirmDialog()
   const { showToast, toastElement } = useToast()
   // 最高權限才能改；學會成員唯讀
   const canEdit = useAuth().currentUser?.role === 'admin'
@@ -382,7 +382,7 @@ const AdminEquipmentPage: React.FC = () => {
           </div>
         </FormDialog>
       )}
-      <ConfirmDialog />
+      {confirmDialog}
       {toastElement}
     </div>
   )

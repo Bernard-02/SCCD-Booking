@@ -6,8 +6,8 @@
  */
 
 import { BTN, BTN_OUTLINE, CHIP, TAP } from '@/components/common/btn'
+import ImageLightbox from '../common/ImageLightbox'
 import React, { useState, useEffect, useMemo, useRef } from 'react'
-import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { cartGroupKey, EQUIPMENT_CATEGORIES, type CartItem, type Equipment } from '../../types/equipment'
 import { calcBundles, SHIFT_RE, type Bundle } from '../../utils/bundleUtils'
@@ -22,6 +22,7 @@ import { fetchClosedDates } from '../../services/ordersService'
 import { toDateKey, rescheduleCategory } from '../cart/cartHelpers'
 import { dayKeysBetween, fromDateKey, shiftClosed, shiftPassed } from '../../utils/timeUtils'
 import PartialDialog from '../common/PartialDialog'
+import BottomSheet from '../common/BottomSheet'
 import ShiftDialog, { type Shift, type SlotState } from './ShiftDialog'
 import Toast from '../common/Toast'
 import { useT } from '../../stores/langStore'
@@ -39,7 +40,6 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
   const t = useT()
   const itemName = useItemName()
   const [equipment, setEquipment] = useState<Equipment[]>([])
-  const [filteredEquipment, setFilteredEquipment] = useState<Equipment[]>([])
   // 數量允許暫存空字串：使用者可先清空再輸入，失焦時若無有效值會回到 1
   // 訪客被導去登入前的選取（數量），回來後還原；add＝當時按加入清單的那一列（設備或組合），登入回來自動加進去
   const [pending] = useState(() => takePendingSelection<{ quantities: Record<string, number | ''>; add?: string }>('equipment'))
@@ -48,39 +48,6 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
   // 卡片模式的明細面板：sheetId＝面板裡的那一列（設備或組合），關掉後留著，滑下去的過程內容才不會先消失
   const [sheetId, setSheetId] = useState<string | null>(null)
   const [sheetOpen, setSheetOpen] = useState(false)
-  const sheetRef = useRef<HTMLDivElement>(null)
-  // 面板頂部的把手：點一下或往下拉超過 80px＝收起，沒拉夠彈回去。dragY＝目前被往下拉了幾 px
-  // ponytail: 只有把手那一條能拖；要整個面板都能往下拉，得另外判斷內容是不是已經捲到頂
-  const [dragY, setDragY] = useState(0)
-  const drag = useRef({ y: 0, active: false, moved: false })
-  const grab = {
-    onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
-      drag.current = { y: e.clientY, active: true, moved: false }
-      e.currentTarget.setPointerCapture(e.pointerId)
-    },
-    onPointerMove: (e: React.PointerEvent) => {
-      if (!drag.current.active) return
-      const dy = Math.max(0, e.clientY - drag.current.y)
-      if (dy > 4) drag.current.moved = true
-      setDragY(dy)
-    },
-    onPointerUp: () => {
-      drag.current.active = false
-      if (dragY > 80) setSheetOpen(false)
-      setDragY(0)
-    },
-    onPointerCancel: () => { drag.current.active = false; setDragY(0) },
-    // 點一下（或鍵盤 Enter）＝收起；拖過的那一下不算
-    onClick: () => { if (!drag.current.moved) setSheetOpen(false); drag.current.moved = false }
-  }
-  // 開著時 Esc 關閉、焦點移進面板
-  useEffect(() => {
-    if (!sheetOpen) return
-    sheetRef.current?.focus()
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setSheetOpen(false) }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [sheetOpen])
   const [toastMessage, setToastMessage] = useState<string | null>(null)
   const [toastType, setToastType] = useState<'success' | 'error'>('success')
 
@@ -199,7 +166,6 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
   useEffect(() => {
     const equipmentArray = Object.values(equipmentData)
     setEquipment(equipmentArray)
-    setFilteredEquipment(equipmentArray)
 
     // 初始化數量為 1
     const initialQuantities: Record<string, number> = {}
@@ -265,38 +231,6 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
     const free = open.filter(s => s === 'free').length
     return !rangeDays.length || (free > 0 && free === open.length) ? 'available' : free > 0 ? 'partial' : 'unavailable'
   }
-
-  // 篩選邏輯
-  useEffect(() => {
-    // 晚班那個設備併進午班的卡片，不另外列
-    const merged = new Set(Object.values(shiftGroups).map(g => g.evening.id))
-    let filtered = [...bundleRows, ...equipment].filter(item => !merged.has(item.id))
-
-    // 收藏篩選 - 顯示所有已收藏的設備（不管是否借出）
-    if (selectedCategory === '收藏') {
-      filtered = filtered.filter(item => bookmarkedIds.has(item.id))
-    }
-    // 分類篩選
-    else if (selectedCategory !== '全部') {
-      filtered = filtered.filter(item => item.category === selectedCategory)
-    }
-
-    // 狀態篩選 - 根據 statusFilters 顯示對應狀態的設備
-    if (statusFilters.size > 0 && statusFilters.size < 3) {
-      filtered = filtered.filter(item => {
-        const status = getEquipmentStatus(item.id)
-        return statusFilters.has(status)
-      })
-    }
-
-    // 搜尋：名稱有這段字就算（中文名與目前語言顯示的名稱都比對，不分大小寫）
-    const q = search.trim().toLowerCase()
-    if (q) {
-      filtered = filtered.filter(item => [item.name, itemName(item.id, item.name)].some(n => n.toLowerCase().includes(q)))
-    }
-
-    setFilteredEquipment(filtered)
-  }, [equipment, selectedCategory, statusFilters, bookmarkedIds, cart, reservedMap, hasSelectedDates, dailyMap, quantities, shiftGroups, bundleRows, closed, search])
 
   // 切換書籤
   const toggleBookmark = (id: string, itemName: string) => {
@@ -726,8 +660,20 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
     )
   }
 
+  // 篩選：render 時直接算。不要改回 useEffect＋setState——換分類時會先畫出上一個分類的清單、下一格才換（手機上看得到閃一下）
+  // 晚班那個設備併進午班的卡片，不另外列；收藏＝所有已收藏的（不管是否借出）；
+  // 搜尋：名稱有這段字就算（中文名與目前語言顯示的名稱都比對，不分大小寫）
+  const merged = new Set(Object.values(shiftGroups).map(g => g.evening.id))
+  const q = search.trim().toLowerCase()
+  const filteredEquipment = [...bundleRows, ...equipment].filter(item =>
+    !merged.has(item.id) &&
+    (selectedCategory === '全部' || (selectedCategory === '收藏' ? bookmarkedIds.has(item.id) : item.category === selectedCategory)) &&
+    (statusFilters.size === 0 || statusFilters.size >= 3 || statusFilters.has(getEquipmentStatus(item.id))) &&
+    (!q || [item.name, itemName(item.id, item.name)].some(n => n.toLowerCase().includes(q)))
+  )
+
   // 明細面板裡的那一列
-  const sheetRow = sheetId ? [...bundleRows, ...equipment].find(r => r.id === sheetId) : undefined
+  const sheetRow =sheetId ? [...bundleRows, ...equipment].find(r => r.id === sheetId) : undefined
   const closeSheet = () => setSheetOpen(false)
 
   return (
@@ -820,50 +766,11 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
       })()}
 
       {/* 全螢幕圖片檢視 */}
-      {fullscreenImage && (
-        <div
-          className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center py-20"
-          onClick={closeFullscreenImage}
-        >
-          {/* 關閉按鈕 */}
-          <button
-            onClick={closeFullscreenImage}
-            className={`absolute top-20 right-8 text-white text-xl font-normal z-10 ${BTN}`}
-            aria-label="關閉"
-          >
-            ×
-          </button>
-
-          {/* 圖片 */}
-          <img
-            src={fullscreenImage}
-            alt="設備圖片"
-            className="max-w-full max-h-full object-contain"
-            onClick={(e) => e.stopPropagation()}
-          />
-        </div>
-      )}
+      {fullscreenImage && <ImageLightbox src={fullscreenImage} alt={t('Equipment image', '設備圖片')} onClose={closeFullscreenImage} />}
 
       {/* 卡片模式的明細面板（2026-11-19）：從下往上滑出，由上到下＝把手、圖片、名稱（右邊收藏）、分類、押金、總數量、可借、待繳，
-          最下面選數量＋加入清單。沒有 X：點把手、把手往下拉、點面板外面、Esc 都會收起；裡面不畫分隔線（2026-11-20）。
-          一直掛著、收起來時滑到畫面外並 invisible（Tab 進不去），開關才都有滑動。
-          層級在 Header（1000）之上、Toast（2000）之下：面板裡按收藏的提示才看得到 */}
-      {createPortal(
-        <div className={`fixed inset-0 z-[1500] flex items-end justify-center transition-[visibility] duration-300 ${sheetOpen ? '' : 'invisible'}`}>
-          <div className={`absolute inset-0 bg-black/80 transition-opacity duration-300 ${sheetOpen ? '' : 'opacity-0'}`} onClick={closeSheet} />
-          <div
-            ref={sheetRef}
-            role="dialog"
-            aria-modal="true"
-            aria-label={t('Equipment details', '設備明細')}
-            tabIndex={-1}
-            style={dragY ? { translate: `0 ${dragY}px`, transition: 'none' } : undefined}
-            className={`relative w-full max-w-lg max-h-[calc(100dvh-3rem)] flex flex-col bg-gray-darker rounded-t-2xl outline-none transition-transform duration-300 ease-out motion-reduce:transition-none ${sheetOpen ? '' : 'translate-y-full'}`}
-          >
-            {/* 把手（touch-none：手指在這條上拖不會變成捲頁面） */}
-            <button type="button" aria-label={t('Close', '關閉')} className="flex-shrink-0 flex justify-center py-3 cursor-grab touch-none" {...grab}>
-              <span className="w-10 h-1 rounded-full bg-gray-mid" />
-            </button>
+          最下面選數量＋加入清單。裡面不畫分隔線（2026-11-20）。開關、把手、層級見 common/BottomSheet */}
+      <BottomSheet open={sheetOpen} onClose={closeSheet} label={t('Equipment details', '設備明細')}>
             {sheetRow && (() => {
               const info = rowInfo(sheetRow)
               const { group, title, status, setBundle, isAvailable, shownAvail, onHold, deposit, addable } = info
@@ -939,10 +846,7 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
                 </>
               )
             })()}
-          </div>
-        </div>,
-        document.body
-      )}
+      </BottomSheet>
 
       {/* @container 不放在外層：container 會變成 fixed 的定位基準，全螢幕圖片要留在外面 */}
       <div className="@container flex-1 min-h-0 flex flex-col">
@@ -973,9 +877,9 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
             </span>
             {/* Tooltip */}
             <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-3 px-3 py-2 bg-gray-dark text-white text-xs whitespace-nowrap rounded-xl opacity-0 invisible group-hover:opacity-100 group-hover:visible pointer-events-none z-50">
-              已送出但未繳押金的設備
+              {t('Booked, deposit not paid yet', '已送出但未繳押金的設備')}
               {/* 小三角形 */}
-              <div className="absolute top-full left-1/2 -translate-x-1/2 -mt-px border-4 border-transparent border-t-gray-mid"></div>
+              <div className="absolute top-full left-1/2 -translate-x-1/2 -mt-px border-4 border-transparent border-t-gray-dark"></div>
             </div>
           </div>
         </div>
@@ -1002,7 +906,7 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
               return (
                 <div
                   key={item.id}
-                  className="relative grid grid-cols-[6px_40px_80px_1fr_80px_80px_90px_100px_120px_60px] gap-4 @[1040px]:gap-6 card:grid-cols-[6px_64px_1fr_44px] card:gap-x-3 card:gap-y-1 py-3 border-b border-gray-mid items-center"
+                  className="relative grid grid-cols-[6px_40px_80px_1fr_80px_80px_90px_100px_120px_60px] gap-4 @[1040px]:gap-6 card:grid-cols-[6px_64px_1fr_44px] card:gap-x-3 card:gap-y-1.5 py-3 card:py-4 border-b border-gray-mid items-center"
                 >
                   {/* 狀態指示器 - 獨立的 grid 列 */}
                   <div className="h-full w-full card:row-span-2" style={{ backgroundColor: getStatusColor(status) }} />
@@ -1034,8 +938,10 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
                     />
                   </div>
 
-                  {/* 設備名稱；組合那一列名稱後面標「組合」、下面列出一組有哪些零件 */}
-                  <div className={`text-sm flex flex-col items-start gap-1 card:col-start-3 card:row-start-1 ${
+                  {/* 設備名稱；組合那一列名稱後面標「組合」、下面列出一組有哪些零件。
+                      卡片：名稱貼第一列底、數字貼第二列頂，兩行字比圖片矮時（沒有分類 chip）整塊對齊圖片的中間——
+                      圖片跨兩列多出來的高度兩列平分，上下留白就一樣（2026-11-29）；卡片的名稱、chip、押金那一行之間各 6px（後者是外層的 gap-y），卡片之間上下各 16px（Bernard 2026-11-29） */}
+                  <div className={`text-sm flex flex-col items-start gap-1 card:gap-1.5 card:col-start-3 card:row-start-1 card:self-end ${
                     !isAvailable ? 'text-gray-mid' : 'text-white'
                   }`}>
                     {setBundle ? (
@@ -1044,11 +950,12 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
                         <span className={`${CHIP} ${isAvailable ? 'bg-white text-black' : 'bg-gray-dark'}`}>{t('Set', '組合')}</span>
                       </span>
                     ) : title}
-                    {/* 全部／收藏底下混了各種分類，標出分類 chip（純文字）：表格在名稱下方、卡片在名稱上方（card:order-first）；進到單一分類就不用 */}
+                    {/* 全部／收藏底下混了各種分類，在名稱下方標出分類（卡片原本在上方，2026-11-29 Bernard 改）；進到單一分類就不用。
+                        純文字、沒有底色，同現況的存放地點（2026-12-01 Bernard，原本是灰底 chip） */}
                     {(selectedCategory === '全部' || selectedCategory === '收藏') && (() => {
                       const cat = EQUIPMENT_CATEGORIES.find(c => c.zh === item.category)
                       return (
-                        <span className={`${CHIP} card:order-first bg-gray-dark font-chinese ${isAvailable ? 'text-gray-light' : ''}`}>
+                        <span className={`text-xs ${isAvailable ? 'text-gray-light' : ''}`}>
                           {cat ? t(cat.en, cat.zh) : item.category}
                         </span>
                       )
@@ -1066,7 +973,7 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
                   </div>
 
                   {/* 數字欄：表格時 contents＝各佔一格；卡片時併一列，只留押金、總數量（可借、待繳在明細面板） */}
-                  <div className="contents card:flex card:flex-wrap card:items-baseline card:gap-x-3 card:gap-y-1 card:col-start-3 card:row-start-2">
+                  <div className="contents card:flex card:flex-wrap card:items-baseline card:gap-x-3 card:gap-y-1 card:col-start-3 card:row-start-2 card:self-start">
                   {/* 總數量 */}
                   <div className={`text-sm card:text-xs text-center card:flex card:items-baseline card:gap-1 ${
                     !isAvailable ? 'text-gray-mid' : 'text-white'

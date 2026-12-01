@@ -6,7 +6,7 @@
  * 五個分頁的頁面自己的標題與返回鈕手機上藏起來。空間／設備／清單在底部分頁列（BottomNav）
  */
 
-import { BTN, TAP } from '@/components/common/btn'
+import { BADGE, BTN, TAP } from '@/components/common/btn'
 import React from 'react'
 import NotificationPanel from '../common/NotificationPanel'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
@@ -187,6 +187,15 @@ const Header: React.FC = () => {
               <nav className="flex items-center gap-6">
                 {infoBtn}
 
+                {/* 型錄（首頁）：很多人不知道點左上站名會回型錄，另外放一顆明顯的（2026-12-01 Bernard）；在型錄頁＝目前所在頁，不加 hover */}
+                <Link
+                  to="/catalog"
+                  className={`flex items-center text-white ${TAP} ${pathname === '/catalog' ? '' : 'hover:opacity-50'}`}
+                  aria-label={t('Catalog', '型錄')}
+                >
+                  <span className="material-symbols-outlined text-md">menu</span>
+                </Link>
+
                 {/* Cart：右上角數量徽章 */}
                 <Link
                   to="/cart"
@@ -195,7 +204,7 @@ const Header: React.FC = () => {
                 >
                   <span className="material-symbols-outlined text-md">shopping_cart</span>
                   {cartCount > 0 && (
-                    <span className="font-english absolute top-1 right-0 min-w-4 h-4 px-1 rounded-full bg-white text-black text-2xs leading-4 text-center">
+                    <span className={`${BADGE} absolute top-0 -right-1 bg-white text-black`}>
                       {cartCount}
                     </span>
                   )}

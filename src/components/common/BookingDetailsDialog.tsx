@@ -11,6 +11,8 @@ import { BTN } from '@/components/common/btn'
 import CloseButton from './CloseButton'
 import { Select } from '../admin/adminUi'
 import React, { useState, useEffect } from 'react'
+import { useDialogExit } from '@/hooks/useDialogExit'
+import { useEscClose } from '@/hooks/useEscClose'
 import { createPortal } from 'react-dom'
 import { fetchClosedDates, fetchDutySlots, uploadProof, PROOF_ACCEPT } from '../../services/ordersService'
 import {
@@ -114,31 +116,12 @@ const BookingDetailsDialog: React.FC<BookingDetailsDialogProps> = ({
     else setProofError(res.message ?? '')
   }
 
-  // 按 ESC 鍵關閉
-  useEffect(() => {
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
-        onCancel()
-      }
-    }
-    window.addEventListener('keydown', handleEsc)
-    return () => window.removeEventListener('keydown', handleEsc)
-  }, [isOpen, onCancel])
-
-  // 阻止背景滾動
-  useEffect(() => {
-    if (isOpen) {
-      document.body.style.overflow = 'hidden'
-    } else {
-      document.body.style.overflow = ''
-    }
-    return () => {
-      document.body.style.overflow = ''
-    }
-  }, [isOpen])
+  useEscClose(isOpen, onCancel, true) // Esc 關閉＋鎖背景捲動
 
   // Enter＝確認（使用原因是 textarea，在裡面按 Enter 照樣換行）
   useEnterConfirm(isOpen, () => { if (isValid) handleSubmit() })
+
+  const exitRef = useDialogExit() // 關掉時播反向動畫
 
   if (!isOpen) return null
 
@@ -187,14 +170,14 @@ const BookingDetailsDialog: React.FC<BookingDetailsDialogProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80"
+      ref={exitRef}
+      className="dialog-backdrop fixed inset-0 z-[9999] flex items-center justify-center bg-black/80"
       onClick={onCancel}
     >
       {/* 對話框容器 */}
       <div
-        className="relative bg-gray-darker border border-gray-mid max-w-md w-full mx-4 flex flex-col rounded-2xl"
+        className="dialog-box relative bg-gray-darker border-[1.5px] border-gray-mid max-w-md w-full mx-4 flex flex-col rounded-2xl"
         onClick={(e) => e.stopPropagation()}
-        style={{ animation: 'fadeIn 0.2s ease-out' }}
       >
         <CloseButton onClick={onCancel} label={t('Close', '關閉')} className="absolute top-6 right-6" />
         {/* 標題區 */}
@@ -286,7 +269,7 @@ const BookingDetailsDialog: React.FC<BookingDetailsDialogProps> = ({
                 </span>
                 <span className="text-error ml-1">*</span>
               </label>
-              <label className={`flex items-center gap-2 pl-2 pr-3 py-2 border border-dashed border-gray-mid rounded-lg text-xs text-white min-w-0 ${uploading ? 'cursor-wait' : `cursor-pointer ${BTN}`}`}>
+              <label className={`flex items-center gap-2 pl-2 pr-3 py-2 border border-dashed border-gray-mid rounded-lg text-xs text-white min-w-0 ${uploading ? 'cursor-wait' : 'cursor-pointer hover:opacity-50'}`}>
                 <span className="material-symbols-outlined shrink-0" style={{ fontSize: '18px' }} aria-hidden="true">upload_file</span>
                 <span className="truncate">
                   {uploading ? t('Uploading…', '上傳中…') : proof ? (proof.name || t('Uploaded', '已上傳')) : t('Choose a JPG, PNG or PDF', '選擇 JPG、PNG 或 PDF')}
@@ -370,19 +353,6 @@ const BookingDetailsDialog: React.FC<BookingDetailsDialogProps> = ({
         </div>
       </div>
 
-      {/* 淡入動畫 */}
-      <style>{`
-        @keyframes fadeIn {
-          from {
-            opacity: 0;
-            transform: scale(0.95);
-          }
-          to {
-            opacity: 1;
-            transform: scale(1);
-          }
-        }
-      `}</style>
     </div>,
     document.body
   )

@@ -85,7 +85,7 @@ export const CONTENT: ContentEntry[] = [
   }
 ]
 
-export const CONTENT_BY_KEY: Record<string, ContentEntry> = Object.fromEntries(CONTENT.map(e => [e.key, e]))
+const CONTENT_BY_KEY: Record<string, ContentEntry> = Object.fromEntries(CONTENT.map(e => [e.key, e]))
 
 export type Bilingual = { zh: string; en: string }
 

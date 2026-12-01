@@ -11,7 +11,8 @@ import Footer from '../components/layouts/Footer'
 import DatePickerBar from '../components/DatePickerBar'
 import SpaceAreaMap from '../components/space/SpaceAreaMap'
 import ClassroomList from '../components/space/ClassroomList'
-import { useSpaceBlocks, fetchOccupiedSpaces, fetchOccupiedSpacesDaily } from '../services/spaceService'
+import DailyStatus, { StatusLegend, ViewToggle, loadSpaceStatus, type View } from '../components/common/DailyStatus'
+import { useSpaceBlocks, useClosedSpaceBlocks, fetchOccupiedSpaces, fetchOccupiedSpacesDaily } from '../services/spaceService'
 import { toDateKey, rescheduleCategory } from '../components/cart/cartHelpers'
 import { dayKeysBetween, fromDateKey } from '../utils/timeUtils'
 import PartialDialog from '../components/common/PartialDialog'
@@ -26,8 +27,9 @@ import { useAreaName } from '../services/contentService'
 import Collapse from '../components/common/Collapse'
 import { NAV_HOVER, navItemCls } from '../components/common/navItem'
 
-// 子分類項目（主分類用共用的 navItemCls）：icon 那側 padding 少 4px，一般字重
-const SUB_ITEM = 'flex items-center gap-2 pl-3 pr-4 py-1.5 rounded-lg text-sm text-left cursor-pointer'
+// 子分類項目（主分類用共用的 navItemCls）：icon 那側 padding 少 4px，一般字重。
+// lg 以下橫排時高度同設備頁的分類膠囊（navItemCls＝36px，Bernard 2026-11-29）；桌機直排的次層維持矮一點
+const SUB_ITEM = 'flex items-center gap-2 pl-3 pr-4 py-2 max-lg:h-9 rounded-lg text-sm leading-none text-left cursor-pointer'
 
 // 子分類 → SVG 區域代碼對應（專案許可區包含 corridor 與 pillar）
 const AREA_MAPPING: Record<string, string[]> = {
@@ -55,6 +57,7 @@ const SpacePage: React.FC = () => {
 
   // 空間區塊定義（id → 區域/押金，來自 Supabase space_blocks）
   const spaceBlocks = useSpaceBlocks()
+  const closedSpaces = useClosedSpaceBlocks() // 後台關閉的（A508、後陽台）：只在現況表列出來
 
   // 該時段被生效訂單佔用的空間 id（區塊＋教室）
   const [occupiedIds, setOccupiedIds] = useState<string[]>([])
@@ -102,12 +105,6 @@ const SpacePage: React.FC = () => {
   // 個人租借（小量／大量-個人）：受每時段押金上限 5,000 約束，全選必定超標
   const isPersonalBooking = spaceDates.bookingType !== 'mass-group'
 
-  // 使用 Ref 來保存最新的 addToCart 函數，解決閉包導致的狀態覆蓋問題
-  const addToCartRef = useRef(addToCart)
-  useEffect(() => {
-    addToCartRef.current = addToCart
-  }, [addToCart])
-
   // 訪客被導去登入前的選取（分類／區塊／專案許可），回來後還原；add＝當時按的加入清單（'blocks'＝選好的格子，其餘＝教室 id），登入回來自動加進去
   const [pending] = useState(() => takePendingSelection<{ main: 'NumberedArea' | 'Classroom'; sub: string | null; blocks: string[]; permit: boolean; add?: string }>('space'))
   const autoAdd = useRef(pending?.add)
@@ -117,10 +114,20 @@ const SpacePage: React.FC = () => {
   const [selectedSubCategory, setSelectedSubCategory] = useState<string | null>(pending?.sub ?? null)
   // 當前選擇的區塊（尚未加入購物車）
   const [selectedBlocks, setSelectedBlocks] = useState<string[]>(pending?.blocks ?? [])
+  // 個人／團體切換時清空還沒加入的格子（2026-12-01 Bernard）：兩種的押金規則不同，個人選的不該帶到團體
+  const prevBookingType = useRef(spaceDates.bookingType)
+  useEffect(() => {
+    if (prevBookingType.current !== spaceDates.bookingType) setSelectedBlocks([])
+    prevBookingType.current = spaceDates.bookingType
+  }, [spaceDates.bookingType])
   const [hasProjectPermission, setHasProjectPermission] = useState<boolean>(pending?.permit ?? false)
   // 訪客按加入清單：帶去登入頁、登入後還原的選取
   const goLogin = (add: string) => navigate(loginPath('space', { main: selectedMainCategory, sub: selectedSubCategory, blocks: selectedBlocks, permit: hasProjectPermission, add }))
   const [legendOpen, setLegendOpen] = useState(false) // lg 以下才有作用
+  // 檢視切換（2026-11-29，同設備頁）：清單＝地圖／教室（選取、加入清單）；現況＝空間 × 日期，一眼看每天哪些被借走（DailyStatus）
+  const [view, setView] = useState<View>('list')
+  // 現況的資料一打開頁面就先抓，切過去不用等（失敗的話切過去時會再抓一次、顯示錯誤）
+  useEffect(() => { loadSpaceStatus(toDateKey(new Date())).catch(() => {}) }, [])
   // 狀態篩選 - 添加 partial 狀態
   const [statusFilters, setStatusFilters] = useState<Set<'available' | 'unavailable' | 'partial'>>(
     new Set(['available', 'unavailable', 'partial'])
@@ -379,39 +386,14 @@ const SpacePage: React.FC = () => {
       return
     }
 
-    // 複製一份要加入的區塊 ID，避免狀態清除後拿不到
+    // 一次加完（2026-12-01：原本每格隔 100ms 依序加，清單數字一格一格跳、toast 要等全部加完）。
+    // 每格各自檢查（押金上限等）：前一格加完的購物車當下一格的 base，不靠 React 狀態更新；超過上限的那幾格不加、其餘照加
     const blocksToAdd = [...selectedBlocks]
-
-    // 使用遞迴方式依序加入，確保 React 狀態更新週期完成
-    // 解決 forEach + setTimeout 可能因間隔太短導致的狀態覆蓋問題
-    // Toast 移到全部加入完成後才顯示，並回報加入失敗的原因
-    const addNext = (index: number, added: string[], failReason?: string) => {
-      if (index >= blocksToAdd.length) {
-        // 全部加完才清空選取：先清的話區塊會先變回可借用色、再逐格（每 100ms）變綠，像重跑一次 highlight
-        setSelectedBlocks([])
-        const failedCount = blocksToAdd.length - added.length
-        const displayIds = added.slice(0, 3).join('、')
-        if (added.length > 0 && failedCount > 0) {
-          // 部分成功：同時回報加入數量與未加入的原因，避免使用者以為全部都加進去了
-          showToast(
-            t(
-              `Added ${displayIds}${added.length > 3 ? ' etc.' : ''} (${added.length}); ${failedCount} not added: ${failReason || 'could not be added'}`,
-              `已加入 ${displayIds}${added.length > 3 ? ' 等' : ''} ${added.length} 件，其餘 ${failedCount} 件未加入：${failReason || '無法加入'}`
-            ),
-            'error'
-          )
-        } else if (added.length > 0) {
-          showToast(added.length > 3
-            ? t(`Added ${displayIds} and more to your list`, `已成功加入${displayIds}等編號到清單`)
-            : t(`Added ${displayIds} to your list`, `已成功加入${displayIds}到清單`))
-        } else if (failReason) {
-          showToast(failReason, 'error')
-        }
-        return
-      }
-
-      const blockId = blocksToAdd[index]
-      const result = addToCartRef.current({
+    const added: string[] = []
+    let failReason: string | undefined
+    let base: typeof cart | undefined
+    for (const blockId of blocksToAdd) {
+      const result = addToCart({
         id: blockId,
         name: `區塊 ${blockId}`,
         category: 'space-block',
@@ -421,18 +403,30 @@ const SpacePage: React.FC = () => {
         startDate: toDateKey(spaceDates.startDate!),
         endDate: toDateKey(spaceDates.endDate!),
         bookingType: spaceDates.bookingType
-      })
-
-      const nextAdded = result.ok ? [...added, blockId] : added
-      const nextFail = result.ok ? failReason : (result.reason || failReason)
-
-      // 增加延遲至 100ms，確保上一次的狀態更新已寫入
-      setTimeout(() => {
-        addNext(index + 1, nextAdded, nextFail)
-      }, 100)
+      }, base)
+      if (result.ok) { added.push(blockId); base = result.cart }
+      else failReason ??= result.reason
     }
 
-    addNext(0, [])
+    setSelectedBlocks([])
+    const failedCount = blocksToAdd.length - added.length
+    const displayIds = added.slice(0, 3).join('、')
+    if (added.length > 0 && failedCount > 0) {
+      // 部分成功：同時回報加入數量與未加入的原因，避免使用者以為全部都加進去了
+      showToast(
+        t(
+          `Added ${displayIds}${added.length > 3 ? ' etc.' : ''} (${added.length}); ${failedCount} not added: ${failReason || 'could not be added'}`,
+          `已加入 ${displayIds}${added.length > 3 ? ' 等' : ''} ${added.length} 件，其餘 ${failedCount} 件未加入：${failReason || '無法加入'}`
+        ),
+        'error'
+      )
+    } else if (added.length > 0) {
+      showToast(added.length > 3
+        ? t(`Added ${displayIds} and more to your list`, `已成功加入${displayIds}等編號到清單`)
+        : t(`Added ${displayIds} to your list`, `已成功加入${displayIds}到清單`))
+    } else if (failReason) {
+      showToast(failReason, 'error')
+    }
   }
 
   // A5F 編號區子分類
@@ -532,6 +526,16 @@ const SpacePage: React.FC = () => {
     })
   }, [selectedBlocks, spaceBlocks])
 
+  // 現況列哪些空間：跟著左邊的分類——教室；編號區選了子分類＝那一區的格子，沒選＝全部格子
+  // 後台關閉的（A508、後陽台）也列，標「不開放」（2026-12-01 Bernard：看得到狀況、還是不給借）；格子照左邊區域的順序，group＝區域名（現況表左邊一欄）
+  const allBlocks = { ...spaceBlocks, ...closedSpaces }
+  const statusRows = selectedMainCategory === 'Classroom'
+    ? classroomData.map(c => ({ id: c.id, name: t(c.enName, c.name), closed: !isClassroomOpen(c.id) }))
+    : Object.entries(AREA_MAPPING)
+        .filter(([sub]) => !selectedSubCategory || sub === selectedSubCategory)
+        .flatMap(([sub, areas]) => sortBlockIds(Object.keys(allBlocks).filter(id => areas.includes(allBlocks[id].area)))
+          .map(id => ({ id, name: id, group: areaName(sub), closed: !(id in spaceBlocks) })))
+
   // Add 按鈕的阻擋條件（僅控制外觀；仍可點擊，點擊時 toast 提示缺什麼）
   const isAddBlocked = !selectedSubCategory || selectedBlocks.length === 0 || (hasCasePermitBlocks && !hasProjectPermission) || !hasSelectedDates || isSuspended
 
@@ -540,30 +544,37 @@ const SpacePage: React.FC = () => {
       <Header />
 
       <main className="flex-1 pt-[calc(var(--gutter)+4rem)] max-lg:pt-[calc(var(--gutter)+3rem)] flex flex-col overflow-hidden relative">
-        <div className="container flex flex-1 gap-6 overflow-hidden items-stretch pb-6 max-lg:flex-col max-lg:gap-3 max-lg:pb-3 max-lg:overflow-y-auto">
+        {/* 沒有下邊距：內容直接捲到日期列的上緣，間距由日期列自己的 padding 給（同設備頁） */}
+        <div className="container flex flex-1 gap-6 overflow-hidden items-stretch max-lg:flex-col max-lg:gap-3 max-lg:overflow-y-auto">
           {/* 左側欄位：20% */}
-          <div className="w-[20%] max-lg:w-full flex-shrink-0 flex flex-col overflow-hidden relative">
+          {/* 桌機側欄比畫面高時（矮的螢幕、編號區展開＋現況圖例）整欄可以往下捲，不會互相蓋住 */}
+          <div className="w-[20%] max-lg:w-full flex-shrink-0 flex flex-col overflow-hidden lg:overflow-y-auto lg:overflow-x-hidden relative">
             {/* 返回上一頁＋標題在箭頭下方；手機（md 以下）這兩個在 Header，這列只剩右邊的鈕 */}
             <div className="flex-shrink-0 max-lg:flex max-lg:items-center max-lg:gap-3">
               <BackButton className="max-md:hidden" />
               <h1 className="text-white text-xl mb-6 max-lg:mb-0 max-lg:text-md max-md:hidden">{t('Space', '空間')}</h1>
-              {/* lg 以下圖例收起來，這顆展開；有篩選時標粉點，收著也看得出來 */}
+              {/* lg 以下的清單／現況切換：一顆，顯示的是點了會換過去的那個（同設備頁） */}
+              <div className="lg:hidden ml-auto"><ViewToggle view={view} onChange={setView} /></div>
+              {/* lg 以下圖例收起來，這顆展開；有篩選時標粉點，收著也看得出來。狀態篩選只有清單有 */}
+              {view === 'list' && (
               <button
                 type="button"
                 onClick={() => setLegendOpen(o => !o)}
                 aria-expanded={legendOpen}
-                className={`lg:hidden ml-auto ${BTN_TOOL} ${legendOpen ? '!bg-white !text-black cursor-pointer' : BTN_INVERT}`}
+                className={`lg:hidden ${BTN_TOOL} ${legendOpen ? '!bg-white !text-black cursor-pointer' : BTN_INVERT}`}
               >
                 <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>filter_list</span>
                 {t('Status', '狀態')}
                 {!legendOpen && statusFilters.size < 3 && <span className="w-2 h-2 rounded-full bg-pink" />}
               </button>
+              )}
             </div>
 
             {/* 側欄：主分類（icon＋膠囊，選中白底黑字，同 Profile 選單）；
                 子分類在主分類 icon 正下方拉一條直線縮排，選中為淡色膠囊。
                 inline-flex＝主分類與子分類區塊同寬（以最寬的為準） */}
-            <div className="flex-1 overflow-hidden max-lg:flex-none">
+            {/* 撐滿剩下的高度、但不縮到比選單矮（現況圖例在它下面，空間不夠時往下推、不蓋住選單） */}
+            <div className="flex-[1_0_auto] overflow-hidden max-lg:flex-none">
               {/* 手機：主分類同一列，子分類排到下一列橫向捲動 */}
               <nav className="mt-8 max-lg:mt-3 inline-flex flex-col max-lg:flex max-lg:flex-row max-lg:flex-wrap max-lg:gap-x-1">
                 <button
@@ -588,7 +599,11 @@ const SpacePage: React.FC = () => {
                       return (
                         <button
                           key={category.id}
-                          onClick={() => handleSubCategoryChange(isSelected ? null : category.id)}
+                          onClick={(e) => {
+                            handleSubCategoryChange(isSelected ? null : category.id)
+                            // 手機橫排時點了的那顆捲到中間（同設備頁的分類膠囊）
+                            e.currentTarget.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' })
+                          }}
                           className={`${SUB_ITEM} max-lg:shrink-0 max-lg:whitespace-nowrap ${
                             isSelected
                               ? (isCasePermit ? 'bg-gray-dark text-yellow' : 'bg-gray-dark text-white')
@@ -616,8 +631,8 @@ const SpacePage: React.FC = () => {
               </nav>
             </div>
 
-            {/* 狀態篩選 Legend - 絕對定位在底部，只在 Classroom 選中時顯示 */}
-            {selectedMainCategory === 'Classroom' && (
+            {/* 狀態篩選 Legend - 絕對定位在底部，只在 Classroom 選中時顯示（現況有自己的圖例） */}
+            {selectedMainCategory === 'Classroom' && view === 'list' && (
               <div className="absolute bottom-0 left-0 right-0 flex-shrink-0 max-lg:static">
                 <Collapse open={legendOpen} below="lg">
                 <div className="flex flex-col gap-3 max-lg:flex-row max-lg:flex-wrap max-lg:gap-x-4 max-lg:gap-y-1 max-lg:pt-3">
@@ -660,13 +675,20 @@ const SpacePage: React.FC = () => {
                 </Collapse>
               </div>
             )}
+
+            {/* 現況的圖例：桌機放左下角、離底 24px（現況沒有日期列，貼底太低，2026-12-02 Bernard）；lg 以下在表格上方那行，DailyStatus 自己畫。
+                排在選單後面、不用 absolute，矮的螢幕才不會蓋住選單 */}
+            {view === 'status' && <StatusLegend className="max-lg:hidden flex-shrink-0 pt-6 pb-6 flex flex-col items-start gap-3 text-white" />}
           </div>
 
-          {/* 右側欄位：80% */}
-          <div className="w-[80%] max-lg:w-full min-w-0 flex-1 flex gap-12 max-lg:flex-col max-lg:gap-4">
+          {/* 右側欄位：80%；右上角放清單／現況切換（桌機，同設備頁）。現況時 lg 以下 min-h-0：表格自己捲、表頭才釘得住 */}
+          <div className={`relative w-[80%] max-lg:w-full min-w-0 flex-1 flex gap-12 max-lg:flex-col max-lg:gap-4 ${view === 'status' ? 'max-lg:min-h-0' : ''}`}>
+            {/* z-10 同設備頁：要比日期列（z-20）往上展開的日曆低，日曆打開時才會被蓋住 */}
+            <div className="absolute top-3 right-0 z-10 max-lg:hidden"><ViewToggle view={view} onChange={setView} /></div>
+            {view === 'status' && <DailyStatus rows={statusRows} />}
             {/* 編號區內容：常駐不卸載，只切 display（contents＝不影響原本 flex 版面）。
                 卸載會讓每次切回都重抓／重注入 SVG、重綁所有格子事件，卡住側欄展開動畫 */}
-            <div className={isNumberedAreaSelected ? 'contents' : 'hidden'}>
+            <div className={isNumberedAreaSelected && view === 'list' ? 'contents' : 'hidden'}>
                 {/* 左側：70% - 地圖區域 */}
                 <div className="relative w-[70%] h-full flex items-center justify-center overflow-hidden max-lg:w-full max-lg:h-auto max-lg:aspect-[4/3] max-md:aspect-square max-lg:flex-shrink-0">
                   {/* 未開放區域提示：覆蓋在地圖上方置中；pointer-events-none 不擋地圖檢視 */}
@@ -703,8 +725,8 @@ const SpacePage: React.FC = () => {
                   )}
                 </div>
 
-                {/* 右側：30% - 借用資訊面板 */}
-                <div className="w-[30%] h-full flex flex-col max-lg:w-full max-lg:h-auto">
+                {/* 右側：30% - 借用資訊面板；桌機上面留 60px 給右上角的清單／現況切換 */}
+                <div className="w-[30%] h-full flex flex-col lg:pt-[60px] max-lg:w-full max-lg:h-auto">
                   {/* 狀態篩選 Legend - 可點擊 */}
                   {/* 顏色與 numbered-area.css 的 SVG 格子顏色一致 */}
                   <Collapse open={legendOpen} below="lg">
@@ -803,6 +825,7 @@ const SpacePage: React.FC = () => {
                         <button
                           onClick={handleSelectAll}
                           disabled={!selectedSubCategory || allAvailableSelected}
+                          aria-disabled={!hasSelectedDates || isPersonalBooking || undefined}
                           className={`${BTN_TOOL} font-english ${
                             !hasSelectedDates || isPersonalBooking ? 'opacity-20 cursor-not-allowed' : BTN_INVERT
                           }`}
@@ -834,8 +857,8 @@ const SpacePage: React.FC = () => {
                             onChange={(e) => setHasProjectPermission(e.target.checked)}
                             className="custom-checkbox"
                           />
-                          <span className="text-xs font-chinese text-white leading-tight">
-                            已與老師討論，確認老師知情並允許於此專案借用
+                          <span className="text-xs text-white leading-tight">
+                            {t('I’ve discussed this with the teacher, who knows about and allows this booking for the project', '已與老師討論，確認老師知情並允許於此專案借用')}
                           </span>
                         </label>
                       </div>
@@ -860,7 +883,7 @@ const SpacePage: React.FC = () => {
             </div>
 
             {/* 教室內容：同樣常駐，只切 display */}
-            <div className={`w-full h-full flex-col ${selectedMainCategory === 'Classroom' ? 'flex' : 'hidden'}`}>
+            <div className={`w-full h-full flex-col ${selectedMainCategory === 'Classroom' && view === 'list' ? 'flex' : 'hidden'}`}>
               <ClassroomList
                 classrooms={filteredClassrooms}
                 onAdd={handleClassroomAdd}
@@ -871,8 +894,8 @@ const SpacePage: React.FC = () => {
           </div>
         </div>
 
-        {/* 時間選擇欄 */}
-        <DatePickerBar type="space" />
+        {/* 時間選擇欄：現況是從今天排起、跟選的日期無關，不顯示（2026-12-01 Bernard）；只藏起來、照樣掛著，購物車同步這些不中斷 */}
+        <div className={view === 'list' ? 'contents' : 'hidden'}><DatePickerBar type="space" /></div>
       </main>
 
       <Footer />

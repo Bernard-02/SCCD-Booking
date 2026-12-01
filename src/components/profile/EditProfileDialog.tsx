@@ -8,6 +8,8 @@
 import { BTN } from '@/components/common/btn'
 import CloseButton from '../common/CloseButton'
 import React, { useState, useEffect } from 'react'
+import { useDialogExit } from '@/hooks/useDialogExit'
+import { useEscClose } from '@/hooks/useEscClose'
 import { createPortal } from 'react-dom'
 import { useT } from '../../stores/langStore'
 import { useEnterConfirm } from '../../hooks/useEnterConfirm'
@@ -24,7 +26,7 @@ const ERRORS = {
   saveFailed: { en: 'Save failed, try again', zh: '儲存失敗，請再試一次' }
 }
 
-export interface EditConfirmResult {
+interface EditConfirmResult {
   ok: boolean
   // 密碼模式：目前密碼錯誤時 wrongCurrent = true；其他失敗給 message
   wrongCurrent?: boolean
@@ -68,20 +70,11 @@ const EditProfileDialog: React.FC<EditProfileDialogProps> = ({
     }
   }, [isOpen, currentPhone, mode])
 
-  // ESC 關閉 + 阻止背景滾動
-  useEffect(() => {
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) onCancel()
-    }
-    window.addEventListener('keydown', handleEsc)
-    if (isOpen) document.body.style.overflow = 'hidden'
-    return () => {
-      window.removeEventListener('keydown', handleEsc)
-      document.body.style.overflow = ''
-    }
-  }, [isOpen, onCancel])
+  useEscClose(isOpen, onCancel, true) // Esc 關閉＋鎖背景捲動
 
   useEnterConfirm(isOpen, () => void handleSubmit(), !submitting)
+
+  const exitRef = useDialogExit() // 關掉時播反向動畫
 
   if (!isOpen) return null
 
@@ -119,13 +112,13 @@ const EditProfileDialog: React.FC<EditProfileDialogProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80"
+      ref={exitRef}
+      className="dialog-backdrop fixed inset-0 z-[9999] flex items-center justify-center bg-black/80"
       onClick={onCancel}
     >
       <div
-        className="relative bg-gray-darker border border-gray-mid max-w-md w-full mx-4 flex flex-col rounded-2xl"
+        className="dialog-box relative bg-gray-darker border-[1.5px] border-gray-mid max-w-md w-full mx-4 flex flex-col rounded-2xl"
         onClick={(e) => e.stopPropagation()}
-        style={{ animation: 'fadeIn 0.2s ease-out' }}
       >
         <CloseButton onClick={onCancel} label={t('Close', '關閉')} className="absolute top-6 right-6" />
         {/* 標題 */}
@@ -150,7 +143,7 @@ const EditProfileDialog: React.FC<EditProfileDialogProps> = ({
                   value={currentPassword}
                   onChange={(e) => setCurrentPassword(e.target.value)}
                   className={`${inputClass} font-english`}
-                  placeholder="請輸入目前密碼"
+                  placeholder={t('Current password', '請輸入目前密碼')}
                 />
               </div>
               <div>
@@ -163,7 +156,7 @@ const EditProfileDialog: React.FC<EditProfileDialogProps> = ({
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   className={`${inputClass} font-english`}
-                  placeholder="至少 8 個字元"
+                  placeholder={t('At least 8 characters', '至少 8 個字元')}
                 />
               </div>
               <div>
@@ -176,7 +169,7 @@ const EditProfileDialog: React.FC<EditProfileDialogProps> = ({
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   className={`${inputClass} font-english`}
-                  placeholder="再次輸入新密碼"
+                  placeholder={t('Enter the new password again', '再次輸入新密碼')}
                 />
               </div>
             </>
@@ -232,13 +225,6 @@ const EditProfileDialog: React.FC<EditProfileDialogProps> = ({
           </button>
         </div>
       </div>
-
-      <style>{`
-        @keyframes fadeIn {
-          from { opacity: 0; transform: scale(0.95); }
-          to { opacity: 1; transform: scale(1); }
-        }
-      `}</style>
     </div>,
     document.body
   )

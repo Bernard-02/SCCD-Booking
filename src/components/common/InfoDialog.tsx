@@ -4,7 +4,9 @@
  * 點右上角 close 或背景 / ESC 皆可關閉。
  */
 
-import React, { useEffect } from 'react'
+import React from 'react'
+import { useDialogExit } from '@/hooks/useDialogExit'
+import { useEscClose } from '@/hooks/useEscClose'
 import CloseButton from './CloseButton'
 import { createPortal } from 'react-dom'
 import SectionsContent from './SectionsContent'
@@ -30,22 +32,9 @@ const InfoDialog: React.FC<InfoDialogProps> = ({ tab, onTabChange, onClose }) =>
   const t = useT()
   const isOpen = tab !== null
 
-  // 按 ESC 鍵關閉
-  useEffect(() => {
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) onClose()
-    }
-    window.addEventListener('keydown', handleEsc)
-    return () => window.removeEventListener('keydown', handleEsc)
-  }, [isOpen, onClose])
+  useEscClose(isOpen, onClose, true) // Esc 關閉＋鎖背景捲動
 
-  // 阻止背景滾動
-  useEffect(() => {
-    document.body.style.overflow = isOpen ? 'hidden' : ''
-    return () => {
-      document.body.style.overflow = ''
-    }
-  }, [isOpen])
+  const exitRef = useDialogExit() // 關掉時播反向動畫
 
   if (!isOpen) return null
 
@@ -53,14 +42,14 @@ const InfoDialog: React.FC<InfoDialogProps> = ({ tab, onTabChange, onClose }) =>
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80"
+      ref={exitRef}
+      className="dialog-backdrop fixed inset-0 z-[9999] flex items-center justify-center bg-black/80"
       onClick={onClose}
     >
       {/* 對話框容器：固定高度，切分頁時不跳動 */}
       <div
-        className="bg-gray-darker border border-gray-mid rounded-2xl max-w-4xl w-full mx-4 h-[85dvh] flex flex-col md:flex-row relative overflow-hidden"
+        className="dialog-box bg-gray-darker border-[1.5px] border-gray-mid rounded-2xl max-w-4xl w-full mx-4 h-[85dvh] flex flex-col md:flex-row relative overflow-hidden"
         onClick={(e) => e.stopPropagation()}
-        style={{ animation: 'fadeIn 0.2s ease-out' }}
       >
         {/* 右上：關閉 X（與右側標題同在距頂 24px；z-20 蓋過 sticky 標題） */}
         <CloseButton onClick={onClose} label={t('Close', '關閉')} className="absolute top-6 right-6 z-20" />
@@ -93,13 +82,6 @@ const InfoDialog: React.FC<InfoDialogProps> = ({ tab, onTabChange, onClose }) =>
         </div>
       </div>
 
-      {/* 淡入動畫 */}
-      <style>{`
-        @keyframes fadeIn {
-          from { opacity: 0; transform: scale(0.95); }
-          to { opacity: 1; transform: scale(1); }
-        }
-      `}</style>
     </div>,
     document.body
   )

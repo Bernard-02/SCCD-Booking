@@ -7,7 +7,7 @@
  */
 import React, { useEffect, useMemo, useState } from 'react'
 import ConfirmDialog from './ConfirmDialog'
-import { BTN_INVERT } from './btn'
+import { BADGE, BTN_INVERT } from './btn'
 import { useT } from '../../stores/langStore'
 import { contiguousRuns } from '../../utils/timeUtils'
 
@@ -88,7 +88,7 @@ const PartialDialog: React.FC<PartialDialogProps> = ({
             aria-label={`${md(r[0])} – ${md(r[1])}，${lenOf(r)} ${t('days', '天')}`}
           >
             <span className="font-english">{md(r[0])} – {md(r[1])}</span>
-            <span className={`min-w-5 h-5 px-1.5 inline-flex items-center justify-center rounded-lg text-2xs font-english ${i === pick ? 'bg-gray-light' : 'bg-white/10 opacity-70 group-hover:bg-gray-light group-hover:opacity-100'}`}>
+            <span className={`${BADGE} ${i === pick ? 'bg-gray-light' : 'bg-gray-mid group-hover:bg-gray-light'}`}>
               {lenOf(r)}
             </span>
           </button>

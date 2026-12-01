@@ -3,7 +3,7 @@
  * 從 rental-list.html 遷移
  */
 
-import { BTN, BTN_INVERT, BTN_TOOL } from '@/components/common/btn'
+import { BTN, BTN_INVERT, BTN_TOOL, CHIP, TAP } from '@/components/common/btn'
 import { useState, useEffect, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import Collapse from '../components/common/Collapse'
@@ -22,13 +22,13 @@ import { useSuspension } from '../hooks/useSuspension'
 import { useToast } from '../hooks/useToast'
 import { useAutoRefresh } from '../hooks/useAutoRefresh'
 import { useAuth } from '../contexts/AuthContext'
-import { useCartReserved, useItemName } from '../services/equipmentService'
+import { useCartReserved } from '../services/equipmentService'
 import { useCartTakenSpaces } from '../services/spaceService'
 import { updateMyPhone } from '../services/authService'
 import Dialog from '../components/common/ConfirmDialog'
 import EditProfileDialog from '../components/profile/EditProfileDialog'
-import { readCart, writeCart, formatYmd, detailsKey, readDetails, writeDetails, sortBlockIds } from '../components/cart/cartHelpers'
-import { daysLabel } from '../utils/timeUtils'
+import { readCart, writeCart, formatYmd, detailsKey, readDetails, writeDetails } from '../components/cart/cartHelpers'
+import OrderDetail, { type Receipt } from '../components/profile/OrderDetail'
 import { useT } from '../stores/langStore'
 import { useMedia } from '../hooks/useIsMobile'
 import { useGuideDocUrl } from '../services/contentService'
@@ -41,14 +41,10 @@ const parseGroupKey = (key: string): { category: string; startDate: string; endD
   return { category: match[1], startDate: match[2], endDate: match[3] }
 }
 
-// 送出條件的圈：大小、線寬同 .custom-checkbox（同意條款的勾選圈，css/common.css；線寬 2px＝同上面警示的 info icon），完成＝綠底黑勾
+// 送出條件的圈：同清單左邊選取訂單的圈（全站勾選框都長這樣，2026-12-01 Bernard）——完成＝綠色線框勾、沒完成＝灰色空圈
 const StatusCircle = ({ done }: { done: boolean }) => (
-  <span className={`w-[1.125rem] h-[1.125rem] shrink-0 rounded-full border-2 flex items-center justify-center ${done ? 'bg-green border-green' : 'border-gray-light'}`}>
-    {done && (
-      <svg viewBox="0 0 10 8" fill="none" className="w-[55%]" aria-hidden="true">
-        <path d="M1 4L3.5 6.5L9 1" stroke="black" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    )}
+  <span className={`material-symbols-outlined shrink-0 ${done ? 'text-green' : 'text-gray-light'}`} style={{ fontSize: '20px' }} aria-hidden="true">
+    {done ? 'check_circle' : 'radio_button_unchecked'}
   </span>
 )
 
@@ -60,9 +56,9 @@ const Warn = ({ children }: { children: ReactNode }) => (
   </div>
 )
 
-// 送出條件（圈＋字）：完成變綠
+// 送出條件（圈＋字）：完成變綠；圈到字 5px（2026-12-01 Bernard 從 10px 減半，icon 自帶約 2px 留白）
 const Check = ({ done, children }: { done: boolean; children: ReactNode }) => (
-  <div className="flex items-center gap-3">
+  <div className="flex items-center gap-1.25">
     <StatusCircle done={done} />
     <span className={`text-xs ${done ? 'text-green' : 'text-gray-light'}`}>{children}</span>
   </div>
@@ -86,8 +82,7 @@ const RentalListPage = () => {
   const getReserved = useCartReserved(cart, availTick)
   const isTaken = useCartTakenSpaces(cart, availTick)
   const { currentUser, updateUser } = useAuth()
-  const itemName = useItemName()
-  const { confirm, ConfirmDialog } = useConfirmDialog()
+  const { confirm, confirmDialog } = useConfirmDialog()
   const { showToast: showErrorToast, toastElement } = useToast()
 
   const [agreedToTerms, setAgreedToTerms] = useState(false)
@@ -104,9 +99,12 @@ const RentalListPage = () => {
   const [toastMessage, setToastMessage] = useState('')
   // Booking Details 狀態
   const [bookingDetails, setBookingDetails] = useState<Record<string, BookingDetailsData>>(readDetails)
-  // 選取模式＋選中的訂單組（只用來清除）
+  // 選取模式＋選中的訂單組：清除，或只送出選中的那幾張
   const [selectMode, setSelectMode] = useState(false)
   const [selectedGroups, setSelectedGroups] = useState<Set<string>>(new Set())
+  // 要送出的東西：選取模式＝選中的訂單（2026-12-01 Bernard：設備、空間本來就是不同的單，填好一張就能先送，不用等另一張），平常＝整車。
+  // 送出條件、總押金、確認視窗都看它；清單上的過期標記照舊看整車
+  const submitCart = selectMode ? cart.filter(item => selectedGroups.has(cartGroupKey(item))) : cart
   const exitSelectMode = () => {
     setSelectMode(false)
     setSelectedGroups(new Set())
@@ -129,7 +127,8 @@ const RentalListPage = () => {
     writeDetails(updated)
   }
 
-  // 彙整購物車驗證規則
+  // 彙整購物車驗證規則：送出條件只看要送的（submitCart）；清單上標哪幾張過期看整車
+  const validationArgs = { bookingDetails, getOriginalQuantity, getCartQuantity, getReserved, isTaken, bundles }
   const {
     cartValidation,
     expiredOrdersValidation,
@@ -137,7 +136,8 @@ const RentalListPage = () => {
     bookingDetailsValidation,
     singleOrderValidation,
     littleLimitValidation
-  } = useCartValidation({ cart, bookingDetails, getOriginalQuantity, getCartQuantity, getReserved, isTaken, bundles })
+  } = useCartValidation({ cart: submitCart, ...validationArgs })
+  const allExpiredKeys = useCartValidation({ cart, ...validationArgs }).expiredOrdersValidation.expiredKeys
 
   // 計算不同類型的項目數量
   // 設備：累加所有設備的數量 (A設備3個 + B設備2個 = 5)
@@ -151,10 +151,10 @@ const RentalListPage = () => {
   const totalUniqueItems = equipmentItems + spaceBlockItems + classroomItems
 
   // 各訂單押金（設備／空間分單，各自 5000 上限；設備套用組合），排除過期時段。
-  // 送出是整車送，總押金不看選取（選取只用來清除）
+  // 只算要送出的（選取模式＝選中的訂單）
   const depositGroups = (() => {
     const groups: Record<string, CartItem[]> = {}
-    cart.forEach(item => {
+    submitCart.forEach(item => {
       if (expiredOrdersValidation.expiredKeys.includes(`${item.startDate}_${item.endDate}`)) return
       if (!['equipment', 'space-block', 'classroom'].includes(item.category)) return
       ;(groups[cartGroupKey(item)] ??= []).push(item)
@@ -296,8 +296,12 @@ const RentalListPage = () => {
     }, 400)
   }
 
-  // 送單流程（建收據、寫通知、清空購物車、導向 /profile）
-  const submitOrder = useOrderSubmission({ cart, clearCart, bookingDetails })
+  // 送單流程（建收據、寫通知、清掉送出的東西、導向 /profile）；只送選中的時，沒選的留在購物車
+  const submitOrder = useOrderSubmission({
+    cart: submitCart,
+    clearCart: selectMode ? () => writeCart(readCart().filter(item => !selectedGroups.has(cartGroupKey(item)))) : clearCart,
+    bookingDetails
+  })
 
   // 停權帳號直接鎖住送單按鈕（即時查詢；真正的防線在 submit_orders RPC，此處為 UX）
   const isSuspended = useSuspension()
@@ -305,7 +309,7 @@ const RentalListPage = () => {
   // 送出條件都過了（同意條款另計：桌機在右欄勾、lg 以下在確認視窗勾）；lg 以下「完成額外資訊」那一條據此變綠
   const infoDone = cartValidation.valid && bookingDetailsValidation.valid && expiredOrdersValidation.valid &&
     stockAvailabilityValidation.valid && singleOrderValidation.valid && littleLimitValidation.valid
-  const hasMassBooking = cart.some(item => item.bookingType === 'mass-personal' || item.bookingType === 'mass-group')
+  const hasMassBooking = submitCart.some(item => item.bookingType === 'mass-personal' || item.bookingType === 'mass-group')
   const warn = (v: { valid: boolean; detail: string; message: string }) => !v.valid && <Warn>{t(v.detail, v.message)}</Warn>
   const detailsCheck = <Check done={bookingDetailsValidation.valid}>{t('Fill in booking details', '填寫借用資訊')}</Check>
   // 大量訂單需滿 10 件 - 僅大量訂單顯示
@@ -314,19 +318,25 @@ const RentalListPage = () => {
   // 送出＝三步：沒留手機先填（學會要聯絡得到人，server 端 submit_orders 也擋）→ 再確認一次要借的東西 → 送單
   const [phoneOpen, setPhoneOpen] = useState(false)
   const [reviewOpen, setReviewOpen] = useState(false)
+  const [reviewCards, setReviewCards] = useState<ReadonlySet<string>>(new Set()) // 確認視窗裡展開的單（可以同時開好幾張）
   const [submitting, setSubmitting] = useState(false)
+  // 打開確認視窗時預設展開第一張單（2026-12-01 Bernard）
+  const openReview = () => {
+    setReviewCards(new Set(depositGroups.slice(0, 1).map(g => g.key)))
+    setReviewOpen(true)
+  }
 
   const handleCheckout = () => {
     if (!compact && !agreedToTerms) {
       alert(t('Please agree to the terms and conditions first.', '請先同意使用規則與條款'))
       return
     }
-    if (cart.length === 0) {
-      alert(t('Your cart is empty.', '購物車是空的'))
+    if (submitCart.length === 0) {
+      alert(selectMode ? t('Select the orders to book first.', '請先選要送出的訂單') : t('Your cart is empty.', '購物車是空的'))
       return
     }
     if (!currentUser?.phone) setPhoneOpen(true)
-    else setReviewOpen(true)
+    else openReview()
   }
 
   const handleSavePhone = async (phone: string) => {
@@ -334,7 +344,7 @@ const RentalListPage = () => {
     if (!res.ok) return { ok: false }
     updateUser({ phone })
     setPhoneOpen(false)
-    setReviewOpen(true)
+    openReview()
     return { ok: true }
   }
 
@@ -406,7 +416,7 @@ const RentalListPage = () => {
       </div>
     </div>
   )
-  const submitDisabled = submitting || isSuspended || cart.length === 0 || !infoDone || (!compact && !agreedToTerms)
+  const submitDisabled = submitting || isSuspended || submitCart.length === 0 || !infoDone || (!compact && !agreedToTerms)
 
   return (
     <div className="bg-black text-white h-dvh overflow-hidden flex flex-col">
@@ -434,14 +444,15 @@ const RentalListPage = () => {
 
               {/* 設備列表。overflow-x-hidden：只上下捲——overflow-y 設了 auto，x 也會跟著變 auto，裡面只要有東西凸出去幾 px
                   （例：展開鈕撐大的點擊範圍），手機左右滑整個清單就會跟著晃；左右滑只給品項列（CartList 的 ItemRow） */}
-              <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden pb-8 max-lg:pb-4">
+              {/* 空的時候不留下距：空狀態的提示要在剩下那塊的正中間 */}
+              <div className={`flex-1 min-h-0 overflow-y-auto overflow-x-hidden ${cart.length > 0 ? 'pb-8 max-lg:pb-4' : ''}`}>
                 <CartList
                   cart={cart}
                   onQuantityChange={updateEquipmentQuantity}
                   onRemoveItem={handleRemoveSingleItem}
                   bookingDetails={bookingDetails}
                   onBookingDetailsChange={handleBookingDetailsChange}
-                  expiredDateKeys={expiredOrdersValidation.expiredKeys}
+                  expiredDateKeys={allExpiredKeys}
                   selectedGroups={selectedGroups}
                   onSelectedGroupsChange={setSelectedGroups}
                   selectMode={selectMode}
@@ -453,10 +464,12 @@ const RentalListPage = () => {
 
             {compact ? (
               /* lg 以下：固定在畫面底部的兩條（見上面 compact）。押金明細不另外列，清單裡每張單自己有金額。
-                 自己不留下邊距：下面的分頁列（平板是 Footer）本身就有上邊距。上框線伸到螢幕兩邊（負邊距抵掉 .container 的左右邊距），內容照舊對齊 */
-              <div className={`flex-shrink-0 border-t border-gray-mid -mx-[var(--gutter)] px-[var(--gutter)] ${cart.length > 0 ? 'pt-1' : 'pt-3'}`}>
+                 自己上下各留 6px（pb 之下再接分頁列自己的上留白；Bernard 2026-11-29）。上框線伸到螢幕兩邊（負邊距抵掉 .container 的左右邊距），內容照舊對齊；
+                 清單是空的時候沒有上框線（上面沒東西要分開） */
+              <div className={`flex-shrink-0 -mx-[var(--gutter)] px-[var(--gutter)] pb-1.5 ${cart.length > 0 ? 'pt-1 border-t border-gray-mid' : 'pt-1.5'}`}>
                 {suspendedNote && <div className="pt-2">{suspendedNote}</div>}
-                {cart.length > 0 && (
+                {/* 選取模式還沒選訂單時沒東西要送，不顯示（不然空的會全綠） */}
+                {submitCart.length > 0 && (
                   <>
                     {/* 完成額外資訊：沒有外框，前面一個 icon；icon 與字還有沒完成的＝黃、都完成＝綠（同清單裡的借用資訊鈕），箭頭維持白色。
                         預設收著，點了往上展開 */}
@@ -482,26 +495,25 @@ const RentalListPage = () => {
                     </Collapse>
                   </>
                 )}
-                {/* 選取／總押金／送出。選取模式：左「取消」、右「清除」（三樣並排在 360px 的手機放不下，選訂單來清除時也用不到送出） */}
+                {/* 選取／總押金／送出。選取模式：左「取消」「清除」、右「送出」（只送選中的）；總押金收掉（360px 的手機放不下，確認視窗裡有） */}
                 <div className="h-11 flex items-center justify-between gap-3">
-                  {cancelBtn}
-                  {selectBtn}
-                  {!selectMode && (
-                    <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-2">{cancelBtn}{selectBtn}</div>
+                  <div className="flex items-center gap-3">
+                    {!selectMode && (
                       <div className="text-right">
                         <div className="text-2xs text-gray-light">{t('Total Deposit', '總押金')}</div>
-                        <div className="font-english text-[1rem] text-white whitespace-nowrap">NT$ {totalDeposit.toLocaleString()}</div>
+                        <div className="font-english text-sm text-white whitespace-nowrap">NT$ {totalDeposit.toLocaleString()}</div>
                       </div>
-                      <button
-                        onClick={handleCheckout}
-                        disabled={submitDisabled}
-                        className={`h-11 pl-5 pr-3 flex items-center gap-1 rounded-lg text-sm font-normal whitespace-nowrap bg-white text-black ${BTN}`}
-                      >
-                        {t('Book', '送出')}
-                        <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>chevron_right</span>
-                      </button>
-                    </div>
-                  )}
+                    )}
+                    <button
+                      onClick={handleCheckout}
+                      disabled={submitDisabled}
+                      className={`h-11 pl-5 pr-3 flex items-center gap-1 rounded-lg text-sm font-normal whitespace-nowrap bg-white text-black ${BTN}`}
+                    >
+                      {t('Book', '送出')}
+                      <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>chevron_right</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             ) : (
@@ -537,7 +549,7 @@ const RentalListPage = () => {
                     {depositGroups.map((group, index) => (
                       <div key={index} className="flex items-center gap-3 text-xs text-white mb-3">
                         {/* 數字符號：自製圓圈＋數字（像 Guide，無數量上限；固定寬度讓後面日期對齊） */}
-                        <span className="flex-shrink-0 w-4 h-4 rounded-full border border-white flex items-center justify-center text-white text-[10px] font-english leading-none">
+                        <span className="flex-shrink-0 w-4 h-4 rounded-full border border-white flex items-center justify-center text-white text-2xs font-english leading-none">
                           {index + 1}
                         </span>
                         <span className="font-english">
@@ -551,16 +563,14 @@ const RentalListPage = () => {
                   </div>
                 )}
 
-                <div className="mb-8"></div>
-
                 <div className="mb-6">
-                  <div className="text-shrink-container pr-4">
-                    <p className="text-xs text-white text-shrink-content">{t('Please visit the SA to pay the deposit and complete your reservation within 24 hrs of checkout.', '結帳後會保留24小時的繳押金時間，請在時間內至系學會完成預約程序')}</p>
+                  <div className="pr-4">
+                    <p className="text-xs text-white">{t('Please visit the SA to pay the deposit and complete your reservation within 24 hrs of checkout.', '結帳後會保留24小時的繳押金時間，請在時間內至系學會完成預約程序')}</p>
                   </div>
                 </div>
 
-                {/* 預約條件檢查清單：黃字的只有違規時顯示，圈的常駐 */}
-                {cart.length > 0 && (
+                {/* 預約條件檢查清單：黃字的只有違規時顯示，圈的常駐；只看要送出的（選取模式還沒選就不顯示） */}
+                {submitCart.length > 0 && (
                   <div className="mb-6 space-y-2">
                     {warn(expiredOrdersValidation)}
                     {warn(stockAvailabilityValidation)}
@@ -611,7 +621,7 @@ const RentalListPage = () => {
             onClick={handleUndo}
             aria-label={t('Undo', '復原')}
             title={t('Undo', '復原')}
-            className="flex items-center text-black hover:opacity-50 cursor-pointer"
+            className={`flex items-center text-black ${TAP} ${BTN}`}
           >
             <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>undo</span>
           </button>
@@ -620,7 +630,7 @@ const RentalListPage = () => {
       )}
 
       {/* 確認對話框 */}
-      <ConfirmDialog />
+      {confirmDialog}
       {toastElement}
 
       {/* 沒留手機：送出前先填 */}
@@ -635,61 +645,76 @@ const RentalListPage = () => {
         onCancel={() => setPhoneOpen(false)}
       />
 
-      {/* 送出前再確認一次：一張訂單一段（類型、時段、品項、押金）；lg 以下同意條款也在這裡勾，勾了才能送出 */}
+      {/* 送出前再確認一次（2026-11-30 Bernard 改成收據的樣子）：一張訂單一張白卡，同 Profile 訂單卡——
+          標題列＝類型、時段、這張單的押金、展開箭頭，點了展開品項（OrderDetail 的品項那塊，標題列不動、品項多在卡片裡捲；2026-12-01 Bernard）；
+          打開時預設展開第一張，其他收著（openReview）；卡片一起在外層捲，可以同時展開好幾張。
+          兩張單以上：說明多一句會分成兩張單，卡片下面另列總押金（不跟著捲）。確認鈕實心。
+          lg 以下同意條款也在這裡勾，勾了才能送出 */}
       <Dialog
         isOpen={reviewOpen}
         confirmDisabled={compact && !agreedToTerms}
         title="確認送出"
         titleEn="Confirm booking"
-        message="請再確認一次要借的東西。送出後請在 24 小時內到系學會繳押金。"
-        messageEn="Please check what you’re borrowing once more. After submitting, pay the deposit at the SA within 24 hrs."
-        confirmText="Book"
-        confirmTextZh="送出"
+        message={`請再確認一次要借的東西。${depositGroups.length > 1 ? '設備、空間會分成兩張訂單。' : ''}送出後請在 24 小時內到系學會繳押金。`}
+        messageEn={`Please check what you’re borrowing once more.${depositGroups.length > 1 ? ' Equipment and space will be two separate orders.' : ''} After submitting, pay the deposit at the SA within 24 hrs.`}
+        confirmText="Confirm"
+        confirmTextZh="確認租借"
+        solidConfirm
+        wide
         onConfirm={() => void handleSubmit()}
         onCancel={() => setReviewOpen(false)}
       >
-        <div className="mt-4 max-h-[50dvh] overflow-y-auto pr-2 custom-scrollbar text-xs text-white">
+        <div className="mt-4 max-h-[50dvh] overflow-y-auto pr-2 custom-scrollbar space-y-3">
           {depositGroups.map(g => {
             const isEquip = g.items[0].category === 'equipment'
             const little = (g.items[0].bookingType || 'little') === 'little'
-            const blockIds = sortBlockIds(g.items.filter(i => i.category === 'space-block').map(i => i.id))
+            const receipt: Receipt = {
+              borrowerName: '', rentalNumber: '', createdAt: '', rentalDates: [g.startDate, g.endDate], totalDeposit: g.deposit,
+              items: g.items.map(i => ({ ...i, category: i.category as Receipt['items'][number]['category'] }))
+            }
+            const [cat, kind] = isEquip
+              ? [['Equipment', '設備'], little ? ['Light', '小量'] : ['Mass', '大量']]
+              : [['Space', '空間'], little ? ['Personal', '個人'] : ['Group', '團體']]
+            const open = reviewCards.has(g.key)
             return (
-              <div key={g.key} className="py-3 border-t border-gray-mid first:border-t-0 first:pt-0">
-                <div className="flex items-baseline justify-between gap-4">
-                  <span>
-                    {isEquip ? t('Equipment', '設備') : t('Space', '空間')}・{isEquip
-                      ? (little ? t('Light', '小量') : t('Mass', '大量'))
-                      : (little ? t('Personal', '個人') : t('Group', '團體'))}
+              <div key={g.key} className="rounded-2xl bg-white text-black">
+                {/* 標題列＝類型、時段（件數）、這張單的押金、展開箭頭；點了展開品項（同 Profile 訂單卡）。
+                    手機一行放不下：類型＋押金＋箭頭一行，時段在下一行（不然時段會從中間斷開） */}
+                <button
+                  type="button"
+                  onClick={() => setReviewCards(prev => {
+                    const next = new Set(prev)
+                    if (open) next.delete(g.key)
+                    else next.add(g.key)
+                    return next
+                  })}
+                  aria-expanded={open}
+                  className="group w-full grid grid-cols-[auto_1fr_auto_auto] max-md:grid-cols-[1fr_auto_auto] items-center gap-x-3 gap-y-2 p-4 text-left cursor-pointer"
+                >
+                  <span className={`${CHIP} justify-self-start bg-gray-dark text-white`}>{t(`${cat[0]} · ${kind[0]}`, `${cat[1]}・${kind[1]}`)}</span>
+                  <span className="font-english text-sm whitespace-nowrap max-md:order-last max-md:col-span-3">
+                    {formatYmd(new Date(g.startDate))} - {formatYmd(new Date(g.endDate))} ({g.items.reduce((s, i) => s + i.quantity, 0)})
                   </span>
-                  <span className="font-english">{formatYmd(new Date(g.startDate))} - {formatYmd(new Date(g.endDate))}</span>
-                </div>
-                <ul className="mt-2 space-y-1 text-gray-light">
-                  {g.items.filter(i => i.category !== 'space-block').map(i => (
-                    <li key={i.id} className="flex justify-between gap-4">
-                      <span>
-                        {itemName(i.id, i.name)}
-                        {/* 分時段的設備：借的是哪幾天 */}
-                        {i.days && <span className="font-english">（{daysLabel(i.days, t(', ', '、'))}）</span>}
-                      </span>
-                      {isEquip && <span className="font-english">×{i.quantity}</span>}
-                    </li>
-                  ))}
-                  {blockIds.length > 0 && (
-                    <li>{t('Numbered area', '編號區')}：<span className="font-english">{blockIds.join(', ')}</span></li>
-                  )}
-                </ul>
-                <div className="mt-2 flex justify-between gap-4">
-                  <span>{t('Deposit', '押金')}</span>
-                  <span className="font-english">NT$ {g.deposit.toLocaleString()}</span>
-                </div>
+                  <span className="font-english text-sm whitespace-nowrap">NT$ {g.deposit.toLocaleString()}</span>
+                  <span className={`material-symbols-outlined group-hover:opacity-50 transition-transform duration-300 ${open ? 'rotate-180' : ''}`} style={{ fontSize: '20px' }}>expand_more</span>
+                </button>
+                {/* 品項：標題列不動、品項多的時候在這塊裡面捲。四周留白同標題列（16px） */}
+                <Collapse open={open}>
+                  <div className="mx-4 py-4 border-t border-gray-light max-h-[40dvh] overflow-y-auto">
+                    <OrderDetail receipt={receipt} itemsOnly />
+                  </div>
+                </Collapse>
               </div>
             )
           })}
-          <div className="pt-3 border-t border-gray-mid flex justify-between gap-4 text-sm">
-            <span>{t('Total Deposit', '總押金')}</span>
-            <span className="font-english">NT$ {totalDeposit.toLocaleString()}</span>
-          </div>
         </div>
+        {/* 兩張單以上才另外列總押金（一張的時候卡片上的就是）；放在捲動區外面，展開幾張都看得到 */}
+        {depositGroups.length > 1 && (
+          <div className="flex items-baseline justify-between gap-4 mt-4 pr-2 text-white">
+            <span className="text-sm">{t('Total Deposit', '總押金')}</span>
+            <span className="font-english text-md">NT$ {totalDeposit.toLocaleString()}</span>
+          </div>
+        )}
         {compact && <div className="mt-4">{terms}</div>}
       </Dialog>
     </div>

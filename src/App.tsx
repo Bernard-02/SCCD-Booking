@@ -30,12 +30,6 @@ const AdminSpaceMapPage = lazy(() => import('./pages/AdminSpaceMapPage'))
 const AdminContentPage = lazy(() => import('./pages/AdminContentPage'))
 const AdminNotificationsPage = lazy(() => import('./pages/AdminNotificationsPage'))
 
-const RouteFallback = () => (
-  <div className="min-h-screen flex items-center justify-center bg-black text-white">
-    <div className="font-chinese text-xs text-gray-light">載入中…</div>
-  </div>
-)
-
 // 購物車與借用資訊跟帳號同步（services/cartService）
 const CartSync = () => {
   useCartSync(useAuth().currentUser?.studentId)
@@ -49,7 +43,8 @@ function App() {
         <CartSync />
         <DateSelectionProvider>
           <BrowserRouter>
-            <Suspense fallback={<RouteFallback />}>
+            {/* 頁面還沒載好時不顯示「載入中」，就是黑底（body 的底色；Bernard 2026-11-29） */}
+            <Suspense fallback={null}>
               <Routes>
                 {/* 首頁 - 登入頁面 */}
                 <Route path="/" element={<HomePage />} />

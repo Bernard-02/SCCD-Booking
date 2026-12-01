@@ -274,10 +274,11 @@ begin
             and oi.item_id = v_item ->> 'item_id'
             and o.status in ('pending', 'in-progress', 'overdue')
             and o.start_date <= (v_order ->> 'end_date')::date
-            and o.end_date >= (v_order ->> 'start_date')::date
+            -- 逾期沒還的單一直佔到還回來（2026-12-01 Bernard：物理上就是借不到），過了歸還日也算
+            and (o.end_date >= (v_order ->> 'start_date')::date or o.status = 'overdue')
             -- 對方只佔其中幾天（days）：有同一天才算撞；對方整段：我要用的日子有落在他的區間才算
             and (case when oi.days is null
-                   then exists (select 1 from unnest(v_days) d where d between o.start_date and o.end_date)
+                   then exists (select 1 from unnest(v_days) d where d >= o.start_date and (d <= o.end_date or o.status = 'overdue'))
                    else oi.days && v_days end);
 
         if (v_item ->> 'quantity')::int > v_stock - v_reserved then
@@ -311,7 +312,7 @@ begin
             and oi.item_id = v_item ->> 'item_id'
             and o.status in ('pending', 'in-progress', 'overdue')
             and o.start_date <= (v_order ->> 'end_date')::date
-            and o.end_date >= (v_order ->> 'start_date')::date
+            and (o.end_date >= (v_order ->> 'start_date')::date or o.status = 'overdue') -- 逾期沒還一直佔
         ) then
           raise exception '「%」該時段已被預約', v_item ->> 'name';
         end if;
@@ -335,9 +336,10 @@ begin
       v_space_dep := 0;
     end if;
 
-    -- 流水號：當年度訂單數 + 1（每年重置）。同秒併發撞號時
+    -- 流水號：當年度最大號 + 1（每年重置；子單 '#2026001-2' 取前面的根單號）。
+    -- 用最大號不用筆數：刪掉中間幾張（清測試帳號）不會撞號（2026-12-01）。同秒併發撞號時
     -- rental_number 的 unique constraint 會讓整筆交易失敗，前端重送即可（系上規模足夠）
-    select count(*) + 1 into v_seq
+    select coalesce(max(substring(rental_number from '^#[0-9]{4}([0-9]+)')::int), 0) + 1 into v_seq
       from public.orders
       where rental_number like '#' || v_year || '%';
     v_rental := '#' || v_year || lpad(v_seq::text, 3, '0');
@@ -477,7 +479,7 @@ as $$
   where oi.item_type = 'equipment'
     and o.status in ('pending', 'in-progress', 'overdue')
     and o.start_date <= p_end
-    and o.end_date >= p_start
+    and (o.end_date >= p_start or o.status = 'overdue') -- 逾期沒還一直佔到還回來
     and (oi.days is null or exists (select 1 from unnest(oi.days) d where d between p_start and p_end))
   group by oi.item_id;
 $$;
@@ -495,7 +497,7 @@ as $$
   where oi.item_type in ('space-block', 'classroom')
     and o.status in ('pending', 'in-progress', 'overdue')
     and o.start_date <= p_end
-    and o.end_date >= p_start;
+    and (o.end_date >= p_start or o.status = 'overdue'); -- 逾期沒還一直佔到還回來
 $$;
 
 -- 學生延期已改走 extend_my_order_partial（partial-extend.sql，全勾＝整單延，含撞期／封鎖檢查），舊版移除（2026-10-04）

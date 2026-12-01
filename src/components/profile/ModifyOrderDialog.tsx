@@ -6,6 +6,8 @@
 
 import { BTN } from '@/components/common/btn'
 import React, { useEffect, useState } from 'react'
+import { useDialogExit } from '@/hooks/useDialogExit'
+import { useEscClose } from '@/hooks/useEscClose'
 import CloseButton from '../common/CloseButton'
 import { Select } from '../admin/adminUi'
 import { createPortal } from 'react-dom'
@@ -55,11 +57,7 @@ const ModifyOrderDialog: React.FC<Props> = ({
     fetchEquipmentReserved(startDate, endDate).then(setReserved).catch(() => setReserved({}))
   }, [startDate, endDate])
 
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onCancel() }
-    window.addEventListener('keydown', esc)
-    return () => window.removeEventListener('keydown', esc)
-  }, [onCancel])
+  useEscClose(true, onCancel)
 
   // 本單原有數量已算在佔用裡，要加回來才是這張單能用的上限
   const original = (id: string) => lines.find(l => l.id === id)?.quantity ?? 0
@@ -105,17 +103,20 @@ const ModifyOrderDialog: React.FC<Props> = ({
   ]
 
   // − ＋ 純文字鈕（無外框，同型錄數量調整）；點擊區保留 28px
-  const stepBtn = `w-7 h-7 flex items-center justify-center text-sm font-english text-white ${BTN}`
+  const stepBtn = `relative w-7 h-7 flex items-center justify-center text-sm font-english text-white after:absolute after:-inset-2 ${BTN}` // ::after 撐到 44px 可點範圍
   // 品項表格欄位：設備／可借／數量（表頭與每列共用；可借、數量置中）
   const cols = 'grid grid-cols-[1fr_64px_104px] gap-4 items-center'
 
+  const exitRef = useDialogExit() // 關掉時播反向動畫
+
   return createPortal(
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80"
+      ref={exitRef}
+      className="dialog-backdrop fixed inset-0 z-[9999] flex items-center justify-center bg-black/80"
       onClick={onCancel}
     >
       <div
-        className="bg-gray-darker border border-gray-mid rounded-2xl max-w-[640px] w-[90%] mx-4 max-h-[90vh] flex flex-col"
+        className="dialog-box bg-gray-darker border-[1.5px] border-gray-mid rounded-2xl max-w-[640px] w-[90%] mx-4 max-h-[90vh] flex flex-col"
         onClick={e => e.stopPropagation()}
       >
         {/* 標題 */}
@@ -132,16 +133,20 @@ const ModifyOrderDialog: React.FC<Props> = ({
 
         <div className="px-6 py-6 overflow-y-auto">
           {/* 規則 */}
-          <div className="text-white text-xs space-y-1 mb-6 font-chinese">
+          <div className="text-white text-xs space-y-1 mb-6">
             {picked ? (
               <>
-                <p>1. 已取件的訂單只能新增設備；不需要的設備到期一起歸還即可。</p>
-                <p>2. 新增的設備請於 24 工作時內至系學會點交{!isMass && '並補繳押金差額'}，逾時自動取消（原有設備不受影響）。</p>
+                <p>{<><span className="font-english">1.</span> {t('Picked-up orders can only add equipment; return anything you don’t need on the due date.', '已取件的訂單只能新增設備；不需要的設備到期一起歸還即可。')}</>}</p>
+                <p><span className="font-english">2.</span> {isMass
+                  ? t('Pick up the added equipment at the SA within 24 business hours, or it will be canceled automatically (your existing items are not affected).', '新增的設備請於 24 工作時內至系學會點交，逾時自動取消（原有設備不受影響）。')
+                  : t('Pick up the added equipment and pay the extra deposit at the SA within 24 business hours, or it will be canceled automatically (your existing items are not affected).', '新增的設備請於 24 工作時內至系學會點交並補繳押金差額，逾時自動取消（原有設備不受影響）。')}</p>
               </>
             ) : (
-              <p>1. 取件前可增減設備與數量，以最新內容為準。</p>
+              <p>{<><span className="font-english">1.</span> {t('Before pickup you can add or remove equipment and change quantities; the latest version counts.', '取件前可增減設備與數量，以最新內容為準。')}</>}</p>
             )}
-            <p>{picked ? 3 : 2}. {isMass ? `大量訂單需滿 ${MASS_MIN} 件。` : `小量訂單最多 ${LITTLE_MAX} 件。`}</p>
+            <p><span className="font-english">{picked ? 3 : 2}.</span> {isMass
+              ? t(<>Mass orders need at least <span className="font-english">{MASS_MIN}</span> items.</>, <>大量訂單需滿 <span className="font-english">{MASS_MIN}</span> 件。</>)
+              : t(<>Light orders allow up to <span className="font-english">{LITTLE_MAX}</span> items.</>, <>小量訂單最多 <span className="font-english">{LITTLE_MAX}</span> 件。</>)}</p>
           </div>
 
           {/* 品項：表頭寫欄位名稱，下面只放數字 */}
@@ -159,10 +164,10 @@ const ModifyOrderDialog: React.FC<Props> = ({
                   <span className="text-xs text-white">
                     {itemName(r.id, r.name)}
                     {picked && r.held > 0 && (
-                      <span className="text-gray-light ml-2">已取 {r.held}</span>
+                      <span className="text-gray-light ml-2">{t('Picked up', '已取')} <span className="font-english">{r.held}</span></span>
                     )}
                     {picked && r.quantity > r.held && (
-                      <span className="ml-2" style={{ color: 'var(--color-yellow)' }}>新增 {r.quantity - r.held} 待點交</span>
+                      <span className="ml-2 text-yellow">{t(<>+<span className="font-english">{r.quantity - r.held}</span> to pick up</>, <>新增 <span className="font-english">{r.quantity - r.held}</span> 待點交</>)}</span>
                     )}
                   </span>
                   <span className="text-xs text-gray-light font-english text-center">{max}</span>
@@ -171,14 +176,14 @@ const ModifyOrderDialog: React.FC<Props> = ({
                       className={stepBtn}
                       disabled={!canDec}
                       onClick={() => setQty(r.id, r.quantity - 1)}
-                      aria-label="減少"
+                      aria-label={t('Decrease', '減少')}
                     >−</button>
                     <span className="w-8 text-center text-xs text-white font-english">{r.quantity}</span>
                     <button
                       className={stepBtn}
                       disabled={r.quantity >= max}
                       onClick={() => setQty(r.id, r.quantity + 1)}
-                      aria-label="增加"
+                      aria-label={t('Increase', '增加')}
                     >+</button>
                   </div>
                 </div>
@@ -204,16 +209,20 @@ const ModifyOrderDialog: React.FC<Props> = ({
           />
 
           {/* 小計 */}
-          <div className="mt-6 text-xs font-chinese flex justify-between">
-            <span className={limitError ? '' : 'text-white'} style={limitError ? { color: 'var(--color-error)' } : undefined}>
-              共 <span className="font-english">{total}</span> 件
-              {calc.sets.length > 0 && `（含 ${calc.sets.map(s => `${itemName(s.bundle.id, s.bundle.name)} ×${s.count}`).join('、')}，整組算 1 件）`}
-              {limitError && `（${limitError}）`}
+          <div className="mt-6 text-xs flex justify-between">
+            <span className={limitError ? 'text-error' : 'text-white'}>
+              {t('Total ', '共 ')}<span className="font-english">{total}</span>{t(' items', ' 件')}
+              {calc.sets.length > 0 && <>
+                {t(' (incl. ', '（含 ')}
+                {calc.sets.map((s, i) => <React.Fragment key={s.bundle.id}>{i > 0 && t(', ', '、')}{itemName(s.bundle.id, s.bundle.name)} <span className="font-english">×{s.count}</span></React.Fragment>)}
+                {t('; a set counts as 1)', '，整組算 1 件）')}
+              </>}
+              {limitError && t(` (${limitError})`, `（${limitError}）`)}
             </span>
             <span className="text-gray-light">
               {depositPaid
-                ? '押金差額由系學會現場計算'
-                : <>押金 <span className="font-english">NT$ {Math.min(calc.deposit, 5000).toLocaleString()}</span></>}
+                ? t('The SA will work out the deposit difference on site', '押金差額由系學會現場計算')
+                : <>{t('Deposit', '押金')} <span className="font-english">NT$ {Math.min(calc.deposit, 5000).toLocaleString()}</span></>}
             </span>
           </div>
 

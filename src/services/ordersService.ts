@@ -13,7 +13,7 @@ import { tr } from '../stores/langStore'
 
 export type OrderStatus = 'pending' | 'in-progress' | 'overdue' | 'returned' | 'canceled'
 
-export interface OrderItemRow {
+interface OrderItemRow {
   id: number
   item_type: 'equipment' | 'space-block' | 'classroom'
   item_id: string
@@ -248,7 +248,7 @@ export async function adminSetHandler(
 }
 
 /**
- * 後台（最高權限）：學期結束把已完成的單從訂單頁清掉＝標 archived_at，資料不刪（單號流水靠當年度筆數算，刪了會撞號）。
+ * 後台（最高權限）：學期結束把已完成的單從訂單頁清掉＝標 archived_at，資料不刪（訂單要留紀錄）。
  * ponytail: id 放在網址的篩選條件裡，一次 200 筆分批送；一學期的單量幾批就完，慢了再改成 RPC
  */
 export async function adminArchiveOrders(ids: number[]): Promise<{ ok: boolean; message?: string }> {

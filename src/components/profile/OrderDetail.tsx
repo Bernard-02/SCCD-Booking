@@ -8,14 +8,15 @@
 
 import React from 'react'
 import { CHIP } from '@/components/common/btn'
-import { getBlockArea, getBlockImage, sortBlockIds } from '../cart/cartHelpers'
+import { formatDate, getBlockArea, getBlockImage, sortBlockIds } from '../cart/cartHelpers'
 import { useAreaName } from '../../services/contentService'
 import { useT } from '../../stores/langStore'
 import { useBundles, useItemImages, useItemName } from '../../services/equipmentService'
+import { useSpaceBlocks } from '../../services/spaceService'
 import { splitIntoSets } from '../../utils/bundleUtils'
 import { daysLabel } from '../../utils/timeUtils'
 
-export interface ReceiptItem {
+interface ReceiptItem {
   id: string
   name: string
   category: 'equipment' | 'space-block' | 'classroom'
@@ -57,9 +58,6 @@ export interface Receipt {
   extendRequest?: { days: number; all: boolean } | null // 已送出、等學會確認的延期申請
 }
 
-export const formatDate = (s: string) =>
-  new Date(s).toLocaleDateString('zh-TW', { year: 'numeric', month: '2-digit', day: '2-digit' })
-
 export const formatDateRange = (dates: string[]) => {
   if (dates.length === 0) return ''
   const sorted = [...dates].sort()
@@ -73,8 +71,9 @@ export const formatOrderTime = (iso?: string | null) => {
   return `${formatDate(iso)} ${d.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false })}`
 }
 
-// 手機：名稱獨佔第一列，數量與金額排第二列
-const ROW = 'grid grid-cols-[56px_1fr_60px_100px] gap-4 max-md:grid-cols-[56px_1fr_auto] max-md:gap-y-1 max-md:[&>:first-child]:row-span-2 max-md:[&>:nth-child(2)]:col-span-2 max-md:[&>:nth-child(3)]:text-left py-3 border-b border-gray-light last:border-b-0 items-center text-sm'
+// 手機：名稱獨佔第一列，數量與金額排第二列。
+// 金額靠右、最後一列不留下距：內容貼齊卡片的右、下 padding（2026-12-01 Bernard：原本金額欄靠左右邊空一截、最後一列 py-3 下面多一截）
+const ROW = 'grid grid-cols-[56px_1fr_60px_100px] gap-4 max-md:grid-cols-[56px_1fr_auto] max-md:gap-y-1 max-md:[&>:first-child]:row-span-2 max-md:[&>:nth-child(2)]:col-span-2 max-md:[&>:nth-child(3)]:text-left [&>:nth-child(4)]:text-right py-3 first:pt-0 last:pb-0 border-b border-gray-light last:border-b-0 items-center text-sm'
 
 const Thumb: React.FC<{ src: string; alt: string }> = ({ src, alt }) => (
   <div className="w-14 h-14 overflow-hidden rounded-lg">
@@ -84,18 +83,21 @@ const Thumb: React.FC<{ src: string; alt: string }> = ({ src, alt }) => (
 
 // 分組標題列：名稱＋總數＋總押金（押金上限 5,000）
 const GroupHeader: React.FC<{ label: string; count: number; deposit: number }> = ({ label, count, deposit }) => (
-  <div className="grid grid-cols-[1fr_60px_100px] max-md:grid-cols-[1fr_auto_auto] gap-4 pb-2 text-sm" style={{ fontWeight: 500 }}>
+  <div className="grid grid-cols-[1fr_60px_100px] max-md:grid-cols-[1fr_auto_auto] gap-4 pb-2 text-sm">
     <span>{label}</span>
     <span className="text-center font-english">{count}</span>
-    <span className="font-english">NT$ {Math.min(deposit, 5000).toLocaleString()}</span>
+    <span className="font-english text-right">NT$ {Math.min(deposit, 5000).toLocaleString()}</span>
   </div>
 )
 
-const OrderDetail: React.FC<{ receipt: Receipt }> = ({ receipt }) => {
+// itemsOnly＝只畫右邊的品項（清單頁送出前的確認視窗：還沒送出，沒有送單時間這些）；
+// 分組標題列（設備／件數／押金）不畫，卡片的標題列已經有
+const OrderDetail: React.FC<{ receipt: Receipt; itemsOnly?: boolean }> = ({ receipt, itemsOnly }) => {
   const t = useT()
   const itemName = useItemName()
   const areaName = useAreaName()
   const images = useItemImages() // 編號區格子優先用後台上傳的圖（第一格），沒有退回區域示意圖
+  const spaceBlocks = useSpaceBlocks()
   const equipment = receipt.items.filter(i => i.category === 'equipment')
   const equipmentSets = splitIntoSets(equipment, useBundles())
   const classrooms = receipt.items.filter(i => i.category === 'classroom')
@@ -117,28 +119,17 @@ const OrderDetail: React.FC<{ receipt: Receipt }> = ({ receipt }) => {
     ...(receipt.penaltyOwed ? [[t('Fine Due', '待繳罰款'), `NT$ ${receipt.penaltyOwed.toLocaleString()}`, 'font-english text-error'] as [string, string, string]] : [])
   ]
 
-  return (
-    <div className="grid grid-cols-[2fr_3fr] gap-12 max-lg:grid-cols-1 max-lg:gap-6">
-      {/* 左：借用資訊 */}
-      <dl className="space-y-4 text-sm">
-        {info.map(([label, value, cls]) => (
-          <div key={label} className="grid grid-cols-[100px_1fr] gap-4">
-            <dt className="text-xs opacity-50">{label}</dt>
-            <dd className={cls}>{value}</dd>
-          </div>
-        ))}
-      </dl>
-
-      {/* 右：品項 */}
+  // 右：品項
+  const items = (
       <div className="space-y-6">
         {equipment.length > 0 && (
           <div>
-            <GroupHeader
+            {!itemsOnly && <GroupHeader
               label={t('Equipment', '設備')}
               count={equipment.reduce((s, i) => s + i.quantity, 0)}
               // 一張單只有設備或只有空間：直接用 server 記錄的押金（已套用設備組合與 cap）
               deposit={receipt.totalDeposit}
-            />
+            />}
             {/* 湊成的組合一列（押金以組計），其餘單件照列 */}
             {equipmentSets.sets.map(({ bundle, count }) => {
               const first = equipment.find(i => i.id === bundle.items[0]?.equipmentId)
@@ -167,8 +158,8 @@ const OrderDetail: React.FC<{ receipt: Receipt }> = ({ receipt }) => {
                   {itemName(item.id, item.name)}
                   {/* 修改訂單（情境 3）：取件後新增待點交／送單後改過 */}
                   {item.pickupPending
-                    ? <span className={`${CHIP} ml-2 bg-yellow text-black`}>待點交</span>
-                    : item.changedAt && <span className="text-2xs ml-2 opacity-50">已更動</span>}
+                    ? <span className={`${CHIP} ml-2 bg-yellow text-black`}>{t('To pick up', '待點交')}</span>
+                    : item.changedAt && <span className="text-2xs ml-2 opacity-50">{t('Changed', '已更動')}</span>}
                   {item.days && <div className="text-2xs opacity-50 font-english">{daysLabel(item.days, t(', ', '、'))}</div>}
                 </div>
                 <div className="text-center font-english">{item.quantity}</div>
@@ -180,17 +171,24 @@ const OrderDetail: React.FC<{ receipt: Receipt }> = ({ receipt }) => {
 
         {spaceCount > 0 && (
           <div>
-            <GroupHeader
+            {!itemsOnly && <GroupHeader
               label={t('Space', '空間')}
               count={spaceCount}
               deposit={receipt.items.filter(i => i.category !== 'equipment').reduce((s, i) => s + i.deposit, 0)}
-            />
+            />}
             {Object.entries(blocksByArea).map(([area, blocks]) => {
               const blockIds = sortBlockIds(blocks.map(b => b.id))
+              // 整區都借（這區開放的格子全在單裡）＝寫「全部」；不然列編號，太長最多 3 行、其餘在格子裡捲（2026-12-01 Bernard）
+              const areaIds = Object.keys(spaceBlocks).filter(id => getBlockArea(id) === area)
+              const whole = areaIds.length > 0 && areaIds.every(id => blockIds.includes(id))
               return (
                 <div key={area} className={ROW}>
                   <Thumb src={images[blocks[0].id] || getBlockImage(blocks[0].id)} alt={areaName(area)} />
-                  <div>{areaName(area)}（{blockIds.join('、')}）</div>
+                  <div className="max-h-[3lh] overflow-y-auto">
+                    {areaName(area)}{t(' (', '（')}
+                    {whole ? t('All', '全部') : <span className="font-english">{blockIds.join(t(', ', '、'))}</span>}
+                    {t(')', '）')}
+                  </div>
                   <div className="text-center font-english">{blocks.length}</div>
                   <div className="font-english">NT$ {blocks.reduce((s, b) => s + b.deposit, 0).toLocaleString()}</div>
                 </div>
@@ -207,6 +205,21 @@ const OrderDetail: React.FC<{ receipt: Receipt }> = ({ receipt }) => {
           </div>
         )}
       </div>
+  )
+  if (itemsOnly) return items
+
+  return (
+    <div className="grid grid-cols-[2fr_3fr] gap-12 max-lg:grid-cols-1 max-lg:gap-6">
+      {/* 左：借用資訊 */}
+      <dl className="space-y-4 text-sm">
+        {info.map(([label, value, cls]) => (
+          <div key={label} className="grid grid-cols-[100px_1fr] gap-4">
+            <dt className="text-xs opacity-50">{label}</dt>
+            <dd className={cls}>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {items}
     </div>
   )
 }

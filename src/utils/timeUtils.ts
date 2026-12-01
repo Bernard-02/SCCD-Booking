@@ -280,7 +280,7 @@ export const isOnDuty = (duties: readonly DutySlot[], now: Date = new Date()): b
 }
 
 /** 某一天的某個值班時段（大量設備選繳押金／取件時段）：slot＝'HH:MM-HH:MM' */
-export interface DatedSlot { date: string; slot: string }
+interface DatedSlot { date: string; slot: string }
 
 /**
  * 列出 [from, until] 之間可選的值班時段（跳過公休日）：時段尚未結束（end > from）且開始不晚於 until。

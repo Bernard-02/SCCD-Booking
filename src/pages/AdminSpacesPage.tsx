@@ -10,7 +10,7 @@
  * 學會成員（值班帳號）看得到這頁但不能改（2026-11-14）：選取、開關、修改都藏起來，開放狀態改顯示文字。
  */
 
-import { BTN } from '@/components/common/btn'
+import { BADGE, BTN } from '@/components/common/btn'
 import React, { useEffect, useMemo, useState } from 'react'
 import {
   listSpacesAdmin, setSpaceActive, setSpaceActiveMany, updateSpace, updateAreaDeposit, uploadImage, imageSrc
@@ -85,7 +85,7 @@ const AdminSpacesPage: React.FC = () => {
   const [togglingId, setTogglingId] = useState<string | null>(null) // 開／關處理中的那顆開關（格 id／區 key／'bulk'，防連點）
   const [busy, setBusy] = useState(false)
   const [dialog, setDialog] = useState<Dialog | null>(null)
-  const { confirm, ConfirmDialog } = useConfirmDialog()
+  const { confirm, confirmDialog } = useConfirmDialog()
   const { showToast, toastElement } = useToast()
   // 最高權限才能改；學會成員唯讀
   const canEdit = useAuth().currentUser?.role === 'admin'
@@ -299,8 +299,8 @@ const AdminSpacesPage: React.FC = () => {
                 <span className="block font-chinese">{areaZh(area)}</span>
                 <span className="block font-english text-gray-light">{text(areaKey(area)).en}</span>
               </span>
-              {/* 格數徽章：在名稱右邊、跟兩行置中對齊；同上方 CountTabs 的計數樣式，但直接貼在黑底上，底色提亮到 20% 才看得到 */}
-              <span className="min-w-5 h-5 px-1.5 inline-flex items-center justify-center rounded-lg text-2xs font-english bg-white/20">{g.length}</span>
+              {/* 格數徽章：在名稱右邊、跟兩行置中對齊；同上方 CountTabs 的計數樣式，但直接貼在黑底上，底色用 gray-dark 才看得到 */}
+              <span className={`${BADGE} bg-gray-dark`}>{g.length}</span>
             </button>
           </td>
           <td className={`${td} font-english text-center`}>
@@ -448,7 +448,7 @@ const AdminSpacesPage: React.FC = () => {
           )}
         </FormDialog>
       )}
-      <ConfirmDialog />
+      {confirmDialog}
       {toastElement}
     </div>
   )

@@ -10,6 +10,8 @@
 import { BTN } from '@/components/common/btn'
 import CloseButton from '../common/CloseButton'
 import React, { useEffect, useState } from 'react'
+import { useDialogExit } from '@/hooks/useDialogExit'
+import { useEscClose } from '@/hooks/useEscClose'
 import { createPortal } from 'react-dom'
 import { penaltyOwed, suggestedDeposit, type AdminOrderRow } from '../../services/ordersService'
 import { useBundles } from '../../services/equipmentService'
@@ -84,12 +86,7 @@ const OrderActionDialog: React.FC<Props> = ({
   const depositNum = parseInt(deposit, 10)
   const depositValid = !needDeposit || (!Number.isNaN(depositNum) && depositNum >= 0)
 
-  // 按 ESC 鍵關閉
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onCancel() }
-    window.addEventListener('keydown', esc)
-    return () => window.removeEventListener('keydown', esc)
-  }, [onCancel])
+  useEscClose(true, onCancel)
 
   // 退押金＝結算（2026-11-08）：罰金由學會填（逾期、損壞、遺失，系統不知道狀況），從押金扣，超過的差額要學生繳清。
   // 2026-11-10 起整張單最後一張歸還時就一起結（settleOnReturn），退押金鈕只剩取消單與補結用
@@ -137,15 +134,17 @@ const OrderActionDialog: React.FC<Props> = ({
   const field =
     'bg-black border border-gray-mid rounded-lg px-3 py-1.5 text-xs text-white focus:border-white outline-none w-full'
 
+  const exitRef = useDialogExit() // 關掉時播反向動畫
+
   return createPortal(
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80"
+      ref={exitRef}
+      className="dialog-backdrop fixed inset-0 z-[9999] flex items-center justify-center bg-black/80"
       onClick={onCancel}
     >
       <div
-        className="relative bg-gray-darker border border-gray-mid max-w-lg w-full mx-4 rounded-2xl max-md:max-h-[calc(100dvh-2rem)] max-md:overflow-y-auto"
+        className="dialog-box relative bg-gray-darker border-[1.5px] border-gray-mid max-w-lg w-full mx-4 rounded-2xl max-md:max-h-[calc(100dvh-2rem)] max-md:overflow-y-auto"
         onClick={e => e.stopPropagation()}
-        style={{ animation: 'fadeIn 0.2s ease-out' }}
       >
         <CloseButton onClick={onCancel} className="absolute top-6 right-6" />
         {/* 標題區 */}
@@ -161,7 +160,7 @@ const OrderActionDialog: React.FC<Props> = ({
         <div className="px-6 py-5 flex flex-col gap-5">
           {/* 代取消：說明退押金與否 */}
           {mode === 'cancel' && (
-            <p className="text-tiny text-white font-chinese">
+            <p className="text-xs text-white font-chinese">
               {!order.deposit_paid_at ? '此單尚未繳押金，取消後直接作廢、佔用釋放。'
                 : order.deposit_total === 0 ? '此單免押金，取消後直接作廢、佔用釋放。'
                 : <>已繳押金 <span className="font-english">NT$ {order.deposit_total.toLocaleString()}</span>，請當場退還現金後再按確認。</>}
@@ -183,7 +182,7 @@ const OrderActionDialog: React.FC<Props> = ({
             <div>
               <label className="text-gray-light text-xs block mb-2">
                 罰金（逾期、損壞或遺失，沒有就填 0）
-                {estPenalty > 0 && <span className="font-chinese ml-2">逾期試算 NT$ {estPenalty.toLocaleString()}</span>}
+                {estPenalty > 0 && <span className="font-chinese ml-2">逾期試算 <span className="font-english">NT$ {estPenalty.toLocaleString()}</span></span>}
               </label>
               <input
                 type="number"
@@ -213,7 +212,7 @@ const OrderActionDialog: React.FC<Props> = ({
           {/* 代客延期：天數輸入＋新歸還日預覽（不受僅乙次／前三天限制；撞期照擋） */}
           {mode === 'extend' && (
             <div>
-              <label className="text-gray-light text-tiny block mb-2">
+              <label className="text-gray-light text-xs block mb-2">
                 延期天數（1-7，更長分次延）
               </label>
               <input
@@ -224,7 +223,7 @@ const OrderActionDialog: React.FC<Props> = ({
                 onChange={e => setDays(e.target.value)}
                 className={`${field} font-english`}
               />
-              <p className="text-tiny text-gray-light font-chinese mt-2">
+              <p className="text-xs text-gray-light font-chinese mt-2">
                 原歸還日 <span className="font-english">{order.end_date}</span>
                 {newEndDate && <>，延期後為 <span className="font-english">{newEndDate}</span></>}
                 {order.status === 'overdue' && '；逾期單延期後將回到「租借中」。'}
@@ -254,9 +253,9 @@ const OrderActionDialog: React.FC<Props> = ({
             <p className="text-xs text-gray-light font-chinese">
               {hasPickupSlot && (
                 <>
-                  學生預約：繳押金 {order.deposit_date && order.deposit_slot
-                    ? slotLabel({ date: order.deposit_date, slot: order.deposit_slot }) : '—'}
-                  ；取件 {slotLabel({ date: pickupDay, slot: order.pickup_slot! })}。
+                  學生預約：繳押金 <span className="font-english">{order.deposit_date && order.deposit_slot
+                    ? slotLabel({ date: order.deposit_date, slot: order.deposit_slot }) : '—'}</span>
+                  ；取件 <span className="font-english">{slotLabel({ date: pickupDay, slot: order.pickup_slot! })}</span>。
                 </>
               )}
               這一步只收押金；交付設備（取件）另外確認、另外選經手人。
@@ -391,13 +390,6 @@ const OrderActionDialog: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* 淡入動畫 */}
-      <style>{`
-        @keyframes fadeIn {
-          from { opacity: 0; transform: scale(0.95); }
-          to { opacity: 1; transform: scale(1); }
-        }
-      `}</style>
     </div>,
     document.body
   )

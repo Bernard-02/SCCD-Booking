@@ -4,6 +4,7 @@
  */
 
 import { BTN } from '@/components/common/btn'
+import ImageLightbox from '../common/ImageLightbox'
 import React, { useState } from 'react'
 import { useDateSelection } from '../../contexts/DateSelectionContext'
 import { useCart } from '../../hooks/useCart'
@@ -54,29 +55,7 @@ const ClassroomList: React.FC<ClassroomListProps> = ({ classrooms, onAdd, occupi
     // 表格 RWD：同 EquipmentGrid——外層 overflow-x-auto ＋ min-w，視窗不夠寬時橫向捲動
     <div className="w-full h-full flex flex-col pt-[60px] max-lg:pt-0">
       {/* 全螢幕圖片檢視 */}
-      {fullscreenImage && (
-        <div
-          className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center py-20"
-          onClick={closeFullscreenImage}
-        >
-          {/* 關閉按鈕 */}
-          <button
-            onClick={closeFullscreenImage}
-            className={`absolute top-20 right-8 text-white text-xl font-normal z-10 ${BTN}`}
-            aria-label="關閉"
-          >
-            ×
-          </button>
-
-          {/* 圖片 */}
-          <img
-            src={fullscreenImage}
-            alt="教室圖片"
-            className="max-w-full max-h-full object-contain"
-            onClick={(e) => e.stopPropagation()}
-          />
-        </div>
-      )}
+      {fullscreenImage && <ImageLightbox src={fullscreenImage} alt={t('Classroom image', '教室圖片')} onClose={closeFullscreenImage} />}
 
       {/* @container 不放在外層：container 會變成 fixed 的定位基準，全螢幕圖片要留在外面 */}
       <div className="@container flex-1 min-h-0 flex flex-col">
@@ -112,9 +91,9 @@ const ClassroomList: React.FC<ClassroomListProps> = ({ classrooms, onAdd, occupi
             </span>
             {/* Tooltip */}
             <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-3 px-3 py-2 bg-gray-dark text-white text-xs whitespace-nowrap rounded-xl opacity-0 invisible group-hover:opacity-100 group-hover:visible pointer-events-none z-50">
-              已送出但未繳押金的設備
+              {t('Booked, deposit not paid yet', '已送出但未繳押金的設備')}
               {/* 小三角形 */}
-              <div className="absolute top-full left-1/2 -translate-x-1/2 -mt-px border-4 border-transparent border-t-gray-mid"></div>
+              <div className="absolute top-full left-1/2 -translate-x-1/2 -mt-px border-4 border-transparent border-t-gray-dark"></div>
             </div>
           </div>
         </div>
@@ -208,6 +187,7 @@ const ClassroomList: React.FC<ClassroomListProps> = ({ classrooms, onAdd, occupi
                       onAdd(classroom.id)
                     }}
                     disabled={!isAvailable || !hasSelectedDates}
+                    aria-disabled={isSuspended || undefined} // 停權：看起來停用、點了跳提示
                     aria-label={t('Add', '加入清單')}
                     className={`w-9 h-9 card:w-11 card:h-11 rounded-lg flex items-center justify-center ${
                       isAvailable && hasSelectedDates && !isSuspended

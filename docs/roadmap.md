@@ -118,8 +118,8 @@
 
 - [ ] 學會成員用自己的帳號值班試用一週：收押金 → 取件 → 歸還 → 罰款 → 延期申請
 - [ ] 照 [rental-rules.md](./rental-rules.md) 逐條走一遍真實流程
-- [ ] 清測試資料（2026-11-14 整理時補，原本沒列）：測試訂單、測試通知、測試帳號阿志／小美。單號流水靠當年度筆數算，
-      測試單不能挑著刪（會撞號），要清就整批清；做法開工時再定
+- [ ] 清測試資料（2026-11-14 整理時補，原本沒列）：測試訂單、測試通知、測試帳號阿志／小美。
+      2026-12-01 單號改成「今年最大號 + 1」（`orders-rpc.sql`），可以挑著刪；學校帳號的測試紀錄用 `supabase/reset-test-accounts.sql`（帳號留著、紀錄清掉，改 targets 就能換對象）
 - [ ] 公告（Facebook＋系統全站通知）、開放
 
 ### 不擋上線，上線後再做
@@ -283,7 +283,7 @@ SQL：先跑 `supabase/sa-feedback-2026-11.sql`，再重貼 `orders-rpc.sql` →
   - [x] 設備管理（新增／編輯／軟性下架，`AdminEquipmentPage`＋`adminService`；前台快取政策同公休日：學生端重整生效）。
         分類為固定下拉（2026-10-01）：前台篩選與後台共用 `types/equipment.ts` 的 `EQUIPMENT_CATEGORIES`
   - [x] 空間管理（開放 toggle，`AdminSpacesPage`；編號區依區收合成群組列、群組列一鍵開關整區＋整區押金（2026-10-25）；教室清單改吃 space 表 `is_active`——`SpacePage.isClassroomOpen`；
-        A508／後陽台預設關閉 SQL 在 supabase/close-a508-backterrace.sql，已執行）
+        A508／後陽台預設關閉的 SQL 已執行，一次性檔案 2026-12-02 刪除）
   - [x] 空間／圖片編輯（2026-10-01）：教室改名稱／押金／圖片、編號區押金整區改（`updateAreaDeposit`）；
         設備與教室點縮圖換圖（Storage bucket `images`，`uploadImage`）。前台 `SpacePage` 教室與地圖 tooltip 押金
         改吃 space 表。supabase/space-edit-images.sql（已執行）（space.image_url＋bucket＋admin 寫入 policy）
@@ -308,7 +308,7 @@ SQL：先跑 `supabase/sa-feedback-2026-11.sql`，再重貼 `orders-rpc.sql` →
       湊滿一組押金只收一組、件數算 1（`utils/bundleUtils`，有 vitest）；前台組合自己一列（2026-11-15 改，原本是單件卡片上的「單個／整組」下拉）、單個加入時提示整組；
       訂單明細／收據組合一列。SQL：equipment-bundles.sql → bundle-images.sql（已執行）
 - [x] 後台共用 UI 語彙（2026-10-25，`adminUi`）：灰底工具列、計數分頁、搜尋框、sticky 表頭、可排序表頭、選取模式、
-      FormDialog／Field、Switch、Select（searchable）；設備／空間／會員三頁依此重寫；空間管理 F1–F6 刪除（remove-f-blocks.sql）
+      FormDialog／Field、Switch、Select（searchable）；設備／空間／會員三頁依此重寫；空間管理 F1–F6 刪除（一次性 SQL 已執行，2026-12-02 刪檔；F 區 2026-11-07 改成 E1–E6 靠走廊的長條重新加回）
 - [x] 後台通知（2026-11-02）：學生自己送單／改品項／延期（含部分延期拆單）／取消 → `orders` trigger 發給 admin 帳號
       （`supabase/admin-notifications.sql`，本人操作才發：auth.uid()＝該單學生；後台代操作與排程不發）；
       側欄鈴鐺＋下拉（`NotificationPanel` 前後台共用），點一則跳該生訂單篩選，關掉即全部已讀

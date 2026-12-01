@@ -1,9 +1,10 @@
 /**
  * Toast 通知組件
- * 使用與 css/common.css 相同的樣式（從右側滑入）
+ * 樣式在 css/common.css 的 .toast（桌機 Header 下面、從右側滑入；手機底部分頁列上方、從下面浮上來）
  */
 
 import React, { useEffect, useState } from 'react'
+import { BTN, TAP } from './btn'
 
 interface ToastProps {
   message: string
@@ -41,7 +42,7 @@ const Toast: React.FC<ToastProps> = ({ message, onClose, duration = 3000, type =
           onClick={() => { undo.run(); onClose() }}
           aria-label={undo.label}
           title={undo.label}
-          className="flex items-center text-black hover:opacity-50 cursor-pointer"
+          className={`flex items-center text-black ${TAP} ${BTN}`}
         >
           <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>undo</span>
         </button>

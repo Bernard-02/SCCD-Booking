@@ -81,7 +81,7 @@ as $$
     and i.item_type in ('space-block', 'classroom')
     and o.status in ('pending', 'in-progress', 'overdue')
     and o.start_date <= p_date
-    and o.end_date >= p_date;
+    and (o.end_date >= p_date or o.status = 'overdue'); -- 逾期沒還一直佔到還回來
 $$;
 
 -- 代改借用資訊（原因／班級／老師／預選時段）：沒帶的欄位不動

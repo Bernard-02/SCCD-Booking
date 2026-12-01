@@ -11,6 +11,8 @@
 import { BTN } from '@/components/common/btn'
 import CloseButton from '../common/CloseButton'
 import React, { useEffect, useState } from 'react'
+import { useDialogExit } from '@/hooks/useDialogExit'
+import { useEscClose } from '@/hooks/useEscClose'
 import { createPortal } from 'react-dom'
 import type { AdminOrderRow, OrderInfo } from '../../services/ordersService'
 import { fetchClosedDates, fetchDutySlots } from '../../services/ordersService'
@@ -70,11 +72,7 @@ const OrderInfoDialog: React.FC<Props> = ({ order, busy, onSave, onCancel }) => 
     order.deposit_date && order.deposit_slot ? slotLabel({ date: order.deposit_date, slot: order.deposit_slot }) : ''
   )
 
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onCancel() }
-    window.addEventListener('keydown', esc)
-    return () => window.removeEventListener('keydown', esc)
-  }, [onCancel])
+  useEscClose(true, onCancel)
 
   const canSave =
     !busy && reason.trim() !== '' && (!isMass || className.trim() !== '') && (!hasTeacher || teacher.trim() !== '') &&
@@ -99,15 +97,17 @@ const OrderInfoDialog: React.FC<Props> = ({ order, busy, onSave, onCancel }) => 
   }
   useEnterConfirm(true, save, canSave)
 
+  const exitRef = useDialogExit() // 關掉時播反向動畫
+
   return createPortal(
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80"
+      ref={exitRef}
+      className="dialog-backdrop fixed inset-0 z-[9999] flex items-center justify-center bg-black/80"
       onClick={onCancel}
     >
       <div
-        className="relative bg-gray-darker border border-gray-mid max-w-lg w-full mx-4 rounded-2xl max-md:max-h-[calc(100dvh-2rem)] max-md:overflow-y-auto"
+        className="dialog-box relative bg-gray-darker border-[1.5px] border-gray-mid max-w-lg w-full mx-4 rounded-2xl max-md:max-h-[calc(100dvh-2rem)] max-md:overflow-y-auto"
         onClick={e => e.stopPropagation()}
-        style={{ animation: 'fadeIn 0.2s ease-out' }}
       >
         <CloseButton onClick={onCancel} className="absolute top-6 right-6" />
         <div className="px-6 pt-6 pr-14">

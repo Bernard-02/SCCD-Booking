@@ -4,13 +4,14 @@
  * 通知的鈴鐺只在「我的」的 Header 右邊，所以通知頁亮著的也是「我的」；語言、外部連結、後台、登出在「我的」（components/profile/MobileSettings）。
  * 通知頁整頁推進來時這一列不跟著動：自己一個 view-transition-name（utils/pageSlide）。
  * 選中＝白字＋實心 icon，未選中灰字（hover＝選中的樣子）。
- * 高度 68px（上 16px 是跟頁面內容的間距，2026-11-19 從 8px 加大；原本的手機 Footer 是 60px）。
+ * 高度 62px：上下各 10px（2026-11-29 Bernard；原本上 16 是跟頁面內容的間距，日期列等改成自己留下邊距後收回來）。
  */
 
 import { Link, useLocation } from 'react-router-dom'
 import { useCart } from '../../hooks/useCart'
 import { cartItemCount } from '../cart/cartHelpers'
 import { useT } from '../../stores/langStore'
+import { BADGE } from '../common/btn'
 
 const BottomNav = () => {
   const t = useT()
@@ -34,14 +35,14 @@ const BottomNav = () => {
           key={to}
           to={to}
           aria-current={active ? 'page' : undefined}
-          className={`flex flex-col items-center gap-1.5 pt-4 pb-2.5 text-2xs leading-4 ${active ? 'text-white' : 'text-gray-light hover:text-white'}`}
+          className={`flex flex-col items-center gap-1.5 py-2.5 text-2xs leading-4 ${active ? 'text-white' : 'text-gray-light hover:text-white'}`}
         >
           <span className="relative flex">
             {/* font-variation-settings 是整組覆寫，所有軸都要帶（同 EquipmentGrid 的收藏）。
                 icon 20px（預設 24）：省下的 4px 給 icon 與文字的間距，整列高度不變。大小寫在 style：index.css 的 .material-symbols-outlined 不分層，text-* 蓋不過 */}
             <span className="material-symbols-outlined" style={{ fontSize: 20, fontVariationSettings: `'FILL' ${active ? 1 : 0}, 'wght' 400, 'GRAD' 0, 'opsz' 20` }}>{icon}</span>
             {to === '/cart' && count > 0 && (
-              <span className="font-english absolute -top-1 -right-2 min-w-4 h-4 px-1 rounded-full bg-white text-black text-2xs leading-4 text-center">{count}</span>
+              <span className={`${BADGE} absolute -top-2 -right-3 bg-white text-black`}>{count}</span>
             )}
           </span>
           <span>{label}</span>

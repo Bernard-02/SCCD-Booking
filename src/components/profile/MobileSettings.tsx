@@ -36,7 +36,7 @@ const MobileSettings = ({ view, hasBackend, onBackend, onLogout }: MobileSetting
     return (
       <div>
         {LANGS.map(([code, label, font]) => (
-          <button key={code} type="button" onClick={() => lang !== code && toggleLang()} aria-pressed={lang === code} className={`${ROW} text-white ${BTN}`}>
+          <button key={code} type="button" onClick={() => lang !== code && toggleLang()} aria-pressed={lang === code} className={`${ROW} text-white ${lang === code ? 'cursor-pointer' : BTN}`}>
             <span className={`flex-1 ${font}`}>{label}</span>
             {lang === code && <span className="material-symbols-outlined" style={ICON}>check</span>}
           </button>

@@ -36,7 +36,7 @@ const BundleManager: React.FC<{
   const [editing, setEditing] = useState<{
     id: string | null; f: BundleFields; imageUrl: string | null; file?: File; preview?: string
   } | null>(null)
-  const { confirm, ConfirmDialog } = useConfirmDialog()
+  const { confirm, confirmDialog } = useConfirmDialog()
   const { showToast, toastElement } = useToast()
 
   // ponytail: 新增鈕在父層，用旗標開對話框；關閉時回報父層把旗標清掉
@@ -264,7 +264,7 @@ const BundleManager: React.FC<{
           </div>
         </FormDialog>
       )}
-      <ConfirmDialog />
+      {confirmDialog}
       {toastElement}
     </>
   )

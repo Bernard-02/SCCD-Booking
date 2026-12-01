@@ -10,7 +10,7 @@
 
 import { parseClassLabel } from './gradeUtils'
 
-export type ImportIdentity = 'student' | 'transfer' | 'sa' | 'secretary'
+type ImportIdentity = 'student' | 'transfer' | 'sa' | 'secretary'
 export interface ImportRow {
   line: number // 試算表列號（1-based，預覽與錯誤訊息用）
   sid: string
@@ -39,7 +39,7 @@ export const IDENTITY_ZH_LIST = Object.keys(IDENTITY_BY_ZH).join('／')
 
 const DUES: Record<string, boolean> = { '': false, 未繳: false, 否: false, 已繳: true, 是: true, V: true, v: true }
 
-export const emailForSid = (sid: string) => `${sid.toLowerCase()}@gm.usc.edu.tw`
+const emailForSid = (sid: string) => `${sid.toLowerCase()}@gm.usc.edu.tw`
 
 /** existingSids＝已有帳號的學號（大寫）：這些列標「已有帳號」跳過。找不到學號表頭回空陣列 */
 export function parseMemberRows(aoa: unknown[][], existingSids: ReadonlySet<string>): ImportRow[] {

@@ -22,7 +22,7 @@ interface UseOrderSubmissionArgs {
   bookingDetails?: Record<string, BookingDetailsData>
 }
 
-export interface SubmitResult {
+interface SubmitResult {
   ok: boolean
   reason?: string
 }
@@ -40,7 +40,7 @@ const toDateOnly = (s: string): string => {
  * 送單錯誤 → 給學生看的原因。submit_orders 的 raise exception（P0001）本身就是中文說明
  * （庫存不足、空間已被預約、封鎖期、停權、欠罰款…），直接顯示；其餘依常見情況翻成白話。
  */
-export const submitErrorMessage = (error: { code?: string; message?: string } | null): string => {
+const submitErrorMessage = (error: { code?: string; message?: string } | null): string => {
   const msg = error?.message ?? ''
   if (error?.code === 'P0001' && msg) return serverErrorText(msg)
   if (error?.code === '23505') return tr('Someone else submitted at the same moment and the order number clashed. Please press Submit again.', '同一時間有其他人送單，訂單編號衝突，請再按一次送出')
