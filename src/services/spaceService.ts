@@ -129,12 +129,13 @@ export async function fetchOccupiedSpacesDaily(startDate: string, endDate: strin
   return out
 }
 
-/** 空間現況的一筆借用（supabase/status-bookings.sql）。borrower 只有登入才有：「學號 王O明」 */
+/** 空間現況的一筆借用（supabase/status-bookings.sql）。borrower、reason 只有登入才有：「學號 王O明」、使用原因 */
 export interface SpaceBooking {
   start: string
   end: string
   status: 'pending' | 'in-progress' | 'overdue'
   borrower: string | null
+  reason: string | null
 }
 
 /** 該時段各空間的逐筆借用：空間 id → 依起租日排的每一筆 */
@@ -142,8 +143,9 @@ export async function fetchSpaceBookings(startDate: string, endDate: string): Pr
   const { data, error } = await supabase.rpc('space_bookings', { p_start: startDate, p_end: endDate })
   if (error) throw error
   const out: Record<string, SpaceBooking[]> = {}
-  for (const r of data as { item_id: string; start_date: string; end_date: string; status: SpaceBooking['status']; borrower: string | null }[]) {
-    ;(out[r.item_id] ??= []).push({ start: r.start_date, end: r.end_date, status: r.status, borrower: r.borrower })
+  // reason：SQL 還沒重貼（舊版沒有這欄）時是 undefined，當作沒寫
+  for (const r of data as { item_id: string; start_date: string; end_date: string; status: SpaceBooking['status']; borrower: string | null; reason?: string | null }[]) {
+    ;(out[r.item_id] ??= []).push({ start: r.start_date, end: r.end_date, status: r.status, borrower: r.borrower, reason: r.reason ?? null })
   }
   return out
 }

@@ -27,7 +27,7 @@ import { useCartTakenSpaces } from '../services/spaceService'
 import { updateMyPhone } from '../services/authService'
 import Dialog from '../components/common/ConfirmDialog'
 import EditProfileDialog from '../components/profile/EditProfileDialog'
-import { readCart, writeCart, formatYmd, detailsKey, readDetails, writeDetails } from '../components/cart/cartHelpers'
+import { readCart, writeCart, formatYmd, detailsKey, readDetails, writeDetails, cartItemCount } from '../components/cart/cartHelpers'
 import OrderDetail, { type Receipt } from '../components/profile/OrderDetail'
 import { useT } from '../stores/langStore'
 import { useMedia } from '../hooks/useIsMobile'
@@ -139,16 +139,8 @@ const RentalListPage = () => {
   } = useCartValidation({ cart: submitCart, ...validationArgs })
   const allExpiredKeys = useCartValidation({ cart, ...validationArgs }).expiredOrdersValidation.expiredKeys
 
-  // 計算不同類型的項目數量
-  // 設備：累加所有設備的數量 (A設備3個 + B設備2個 = 5)
-  const equipmentItems = cart
-    .filter(item => item.category === 'equipment')
-    .reduce((sum, item) => sum + item.quantity, 0)
-  // 編號區：每個區塊算1個
-  const spaceBlockItems = cart.filter(item => item.category === 'space-block').length
-  // 教室：每間教室算1個
-  const classroomItems = cart.filter(item => item.category === 'classroom').length
-  const totalUniqueItems = equipmentItems + spaceBlockItems + classroomItems
+  // 件數（同 Header 徽章）：設備累加數量、組合一組算 1，編號區每格、教室每間算 1
+  const totalUniqueItems = cartItemCount(cart, bundles)
 
   // 各訂單押金（設備／空間分單，各自 5000 上限；設備套用組合），排除過期時段。
   // 只算要送出的（選取模式＝選中的訂單）
@@ -175,8 +167,8 @@ const RentalListPage = () => {
       .sort((a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime())
   })()
   const totalDeposit = depositGroups.reduce((sum, g) => sum + g.deposit, 0)
-  // 總押金那一列能不能點：要有押金明細才有東西可展開
-  const canExpand = depositGroups.length > 0
+  // 總押金那一列能不能點：兩張單以上才有明細可看（一張的時候明細就是總押金本身，同確認視窗，2026-12-03 Bernard）
+  const canExpand = depositGroups.length > 1
 
   // 顯示可 undo 的 toast（清除訂單組與單項刪除共用）
   // ponytail: toast 開啟期間的多次刪除會累加進 deletedItems，Undo 一次全復原（涵蓋多區塊區域一次刪除）
@@ -525,7 +517,7 @@ const RentalListPage = () => {
                 <button
                   onClick={() => setDepositBreakdownExpanded(!depositBreakdownExpanded)}
                   disabled={!canExpand}
-                  aria-expanded={depositBreakdownExpanded}
+                  aria-expanded={canExpand ? depositBreakdownExpanded : undefined}
                   className={`group w-full grid grid-cols-[1fr_auto] items-center gap-y-2 mb-4 text-left ${canExpand ? 'cursor-pointer' : 'cursor-default'}`}
                 >
                   <span className="text-xs text-gray-light col-span-2">{t('Total Deposit', '總押金')}</span>
@@ -544,7 +536,7 @@ const RentalListPage = () => {
                 </button>
 
                 {/* 各訂單押金明細 - 展開時顯示 */}
-                {depositBreakdownExpanded && depositGroups.length > 0 && (
+                {depositBreakdownExpanded && canExpand && (
                   <div className="mb-6">
                     {depositGroups.map((group, index) => (
                       <div key={index} className="flex items-center gap-3 text-xs text-white mb-3">

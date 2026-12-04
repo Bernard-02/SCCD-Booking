@@ -3,16 +3,16 @@
  * 一列一個空間、一欄一天，從今天排到放假前一天（下一個寒暑假封鎖 rental_blackouts，後台營業時間頁設定；沒設定就排 31 天），左右捲，不翻頁。
  * 一天一個 chip（2026-12-01 Bernard）：有人借＝借出中 cyan／已預約 yellow／逾期 error（逾期沒還一直佔到還回來，docs/rental-rules.md），
  * 沒人借＝可租借 green/50（後台關閉的空間不畫）。
- * 有人借的寫借用人的名字（只有登入才有：王O明，supabase/status-bookings.sql 在資料庫就遮好），一行、寫不下截斷，點了展開看完整的名字＋學號（要協調可以找到人），點別處收回；
+ * 有人借的寫借用人的名字（只有登入才有：王O明，supabase/status-bookings.sql 在資料庫就遮好），一行、寫不下截斷；桌機滑過、手機點一下浮出卡片＝學號＋名字、狀態與起訖、使用原因（要協調可以找到人，2026-12-03 Bernard）；
  * 訪客只看得到狀態。資料留一份在記憶體、空間頁打開就先抓（loadSpaceStatus），切過來不用等。現況模式不顯示日期列（SpacePage／EquipmentPage）。
  * 教室、編號區分開（照左邊分類），編號區沒選區時依區域分段。
  * 設備的現況是另一種（components/equipment/EquipmentStatus，2026-12-01 起不用這張表）；切換鈕 ViewToggle、狀態顏色兩頁共用。
  */
 
 import React, { useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { BTN_INVERT, BTN_TOOL, CHIP } from '@/components/common/btn'
 import { fetchNextBreak, fetchSpaceBookings, type SpaceBooking } from '../../services/spaceService'
-import { useAuth } from '../../contexts/AuthContext'
 import { dayKeysBetween, fromDateKey, toDateKey } from '../../utils/timeUtils'
 import { useT } from '../../stores/langStore'
 
@@ -45,6 +45,8 @@ export const BOOKING_STATUS = {
 
 /** 空間現況裡沒人借的日子＝可租借（2026-12-01 Bernard）：同地圖的可借用 green/50，比借用的塊淡，有人借的才跳出來 */
 const AVAILABLE = { bar: 'bg-green/50', en: 'Available', zh: '可租借' }
+/** 後台關閉的空間（A508、後陽台）沒人借的日子：灰底灰字的 chip（2026-12-03 Bernard：原本空著，看不出是不能借） */
+const CLOSED = { bar: 'bg-gray-dark', en: 'Not open', zh: '不開放' }
 
 /** 現況的圖例：桌機在左欄左下角（同清單模式圖例的位置，2026-12-01 Bernard；SpacePage／EquipmentPage 放），lg 以下在上方說明那行。排法由 className 給。
  *  設備的時間軸沒有「可租借」的顏色（available={false}） */
@@ -52,7 +54,7 @@ export const StatusLegend: React.FC<{ className?: string; available?: boolean }>
   const t = useT()
   return (
     <div className={`text-xs ${className}`}>
-      {[...(available ? [AVAILABLE] : []), ...Object.values(BOOKING_STATUS)].map(s => (
+      {[...(available ? [AVAILABLE] : []), ...Object.values(BOOKING_STATUS), ...(available ? [CLOSED] : [])].map(s => (
         <span key={s.zh} className="inline-flex items-center gap-2"><span className={`w-3 h-3 ${s.bar}`} />{t(s.en, s.zh)}</span>
       ))}
     </div>
@@ -79,22 +81,21 @@ const md = (key: string) => `${Number(key.slice(5, 7))}/${Number(key.slice(8, 10
 
 // 現況的資料留一份在記憶體（2026-12-01 Bernard：每次切到現況都要先等一下）：空間頁一打開就先抓（SpacePage 呼叫），
 // 切過來直接畫手上那份、背景再抓一次新的換上；同時只會有一個請求在跑
-type StatusData = { today: string; range: { end: string; untilBreak: boolean }; bookings: Record<string, SpaceBooking[]> }
+type StatusData = { today: string; range: { end: string }; bookings: Record<string, SpaceBooking[]> }
 let cache: StatusData | null = null
 let inflight: Promise<StatusData> | null = null
 export const loadSpaceStatus = (today: string) =>
   (inflight ??= fetchNextBreak(today)
     .catch(() => null) // 查不到寒暑假就當沒設定
     .then(async brk => {
-      // 排到哪一天：放假前一天（untilBreak），沒設定寒暑假就 31 天
-      const range = brk ? { end: shiftDays(brk, -1), untilBreak: true } : { end: shiftDays(today, DEFAULT_DAYS - 1), untilBreak: false }
+      // 排到哪一天：放假前一天，沒設定寒暑假就 31 天
+      const range = { end: brk ? shiftDays(brk, -1) : shiftDays(today, DEFAULT_DAYS - 1) }
       return (cache = { today, range, bookings: await fetchSpaceBookings(today, range.end) })
     })
     .finally(() => { inflight = null }))
 
 const DailyStatus: React.FC<{ rows: StatusRow[] }> = ({ rows }) => {
   const t = useT()
-  const { isAuthenticated } = useAuth()
   const today = toDateKey(new Date())
   // null＝還在讀（手上沒有今天的那份）
   const [data, setData] = useState<StatusData | null>(() => (cache?.today === today ? cache : null))
@@ -119,40 +120,53 @@ const DailyStatus: React.FC<{ rows: StatusRow[] }> = ({ rows }) => {
   const nameLeft = hasArea ? 'left-20 max-md:left-16' : 'left-0'
   // 列高：編號區 36px；教室名稱下面可能多一行「不開放」，一律 64px（2026-12-01 Bernard）。字都上下置中
   const rowH = hasArea ? 'h-9' : 'h-16'
-  const notOpen = t('Not open', '不開放')
+  const notOpen = t(CLOSED.en, CLOSED.zh)
 
-  // 點開的那一格（寫不下的借用人點了看完整的：名字＋學號），點別的地方收回去
-  const [openCell, setOpenCell] = useState<string | null>(null)
+  // 有人借的那一格浮出的卡片＝學號＋名字、狀態與起訖、使用原因（2026-12-03 Bernard）：桌機滑過就出現、移開收回；手機點一下出現，點別的地方收回。
+  // fixed＋portal：表格上下左右都會捲，卡片放在格子裡會被切掉；卡片不跟著格子走，所以一捲動就收起來
+  const [card, setCard] = useState<{ key: string; b: SpaceBooking; r: DOMRect } | null>(null)
   useEffect(() => {
-    if (!openCell) return
-    const close = (e: PointerEvent) => { if (!(e.target as Element).closest(`[data-cell="${openCell}"]`)) setOpenCell(null) }
+    if (!card) return
+    const close = (e: PointerEvent) => { if (!(e.target as Element).closest(`[data-cell="${card.key}"]`)) setCard(null) }
+    const hide = () => setCard(null)
     document.addEventListener('pointerdown', close)
-    return () => document.removeEventListener('pointerdown', close)
-  }, [openCell])
+    window.addEventListener('scroll', hide, true)
+    return () => { document.removeEventListener('pointerdown', close); window.removeEventListener('scroll', hide, true) }
+  }, [card])
 
   // 一天一個 chip（2026-12-01 Bernard：原本連續幾天併成一長條、塞滿整列，太壓迫）：可租借＝寫「可租借」，有人借＝寫借用人的名字（一行，寫不下截斷），訪客寫狀態。
-  // 點開的浮起來往右蓋過後面幾天（absolute：留在表格裡的話整欄會被撐寬）。同一天同時只會有一筆（真的撞到就前面那筆贏）；
-  // 關閉的空間、還在讀的時候不畫（免得先整片綠再跳出借用）
+  // 滑過／點了浮出卡片（見上面 card）。同一天同時只會有一筆（真的撞到就前面那筆贏）；
+  // 關閉的空間沒人借的日子＝灰色「不開放」；還在讀的時候不畫（免得先整片綠再跳出借用）
   const cells = (id: string, closed?: boolean) => {
     const list = bookings?.[id] ?? []
     return days.map(d => {
       const b = list.find(x => bookingOccupies(x, d))
       const key = `${id}:${d}`
-      const open = !!b?.borrower && openCell === key
-      const cls = `${CHIP} w-full justify-center text-black ${b ? BOOKING_STATUS[b.status].bar : AVAILABLE.bar} ${open ? 'absolute z-[5] left-1 top-1/2 -translate-y-1/2 !w-max min-w-[calc(100%-0.5rem)] ring-2 ring-black' : ''}`
+      const open = card?.key === key
+      const cls = `${CHIP} w-full justify-center text-black ${b ? BOOKING_STATUS[b.status].bar : AVAILABLE.bar}`
       let chip: React.ReactNode = null
       if (!b) {
-        if (bookings && !closed) chip = <div className={cls}><span className="min-w-0 truncate">{t(AVAILABLE.en, AVAILABLE.zh)}</span></div>
+        if (bookings) chip = closed
+          ? <div className={`${CHIP} w-full justify-center text-gray-light ${CLOSED.bar}`}><span className="min-w-0 truncate">{notOpen}</span></div>
+          : <div className={cls}><span className="min-w-0 truncate">{t(AVAILABLE.en, AVAILABLE.zh)}</span></div>
       } else {
         const s = BOOKING_STATUS[b.status]
         const span = `${t(s.en, s.zh)} · ${md(b.start)}–${md(b.end)}`
         // 借用人＝「學號 名字」；訪客沒有，寫狀態
         const gap = b.borrower?.indexOf(' ') ?? -1
+        const show = (e: React.SyntheticEvent<HTMLElement>) => setCard({ key, b, r: e.currentTarget.getBoundingClientRect() })
         chip = b.borrower ? (
-          <button type="button" data-cell={key} aria-expanded={open} title={`${b.borrower} · ${span}`} onClick={() => setOpenCell(open ? null : key)} className={`${cls} cursor-pointer`}>
-            <span className={`min-w-0 ${open ? '' : 'truncate'}`}>
-              {b.borrower.slice(gap + 1)}{open && <span className="font-english ml-1.5">{b.borrower.slice(0, gap)}</span>}
-            </span>
+          <button
+            type="button"
+            data-cell={key}
+            aria-expanded={open}
+            onPointerEnter={e => { if (e.pointerType === 'mouse') show(e) }}
+            onPointerLeave={e => { if (e.pointerType === 'mouse') setCard(null) }}
+            onClick={show}
+            onBlur={() => setCard(null)}
+            className={`${cls} cursor-pointer`}
+          >
+            <span className="min-w-0 truncate">{b.borrower.slice(gap + 1)}</span>
           </button>
         ) : <div title={span} className={cls}><span className="min-w-0 truncate">{t(s.en, s.zh)}</span></div>
       }
@@ -165,16 +179,8 @@ const DailyStatus: React.FC<{ rows: StatusRow[] }> = ({ rows }) => {
 
   return (
     <div className="w-full h-full flex flex-col">
-      {/* 上方：期間（lg 以下接著圖例；桌機圖例在左欄左下角）。桌機高度同清單表頭上方的留白（60px），右邊留給「清單／現況」切換鈕 */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 lg:h-[60px] max-lg:mb-3 flex-shrink-0 lg:pr-16 text-xs text-gray-light">
-        {range && (
-          <span>
-            {range.untilBreak
-              ? t(`Today through ${md(range.end)}, before the break.`, `今天起到 ${md(range.end)}（放假前）。`)
-              : t('The next 31 days.', '今天起 31 天。')}
-            {!isAuthenticated && t(' Log in to see who booked them.', '登入後看得到借用人。')}
-          </span>
-        )}
+      {/* 不寫說明（2026-12-03 Bernard，同設備現況）。桌機留白同清單表頭上方（60px，右上角是「清單／現況」切換鈕）、圖例在左欄左下角；lg 以下這裡放圖例 */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 lg:h-[60px] max-lg:mb-3 flex-shrink-0 text-xs text-gray-light">
         <StatusLegend className="contents lg:hidden" />
       </div>
 
@@ -234,6 +240,32 @@ const DailyStatus: React.FC<{ rows: StatusRow[] }> = ({ rows }) => {
             </tbody>
           </table>
         </div>
+      )}
+
+      {/* 借用的卡片：貼著格子，上半部的格子往下開、下半部的往上開；左右不超出畫面（寬 240） */}
+      {card && card.b.borrower && createPortal(
+        <div
+          role="tooltip"
+          className="fixed z-50 w-60 pointer-events-none rounded-xl bg-gray-dark px-3 py-2 flex flex-col gap-1 text-xs text-white"
+          style={{
+            left: Math.max(16, Math.min(card.r.left, window.innerWidth - 16 - 240)),
+            ...(card.r.top < window.innerHeight / 2 ? { top: card.r.bottom + 8 } : { bottom: window.innerHeight - card.r.top + 8 })
+          }}
+        >
+          <p className="text-sm">
+            <span className="font-english">{card.b.borrower.split(' ')[0]}</span> <span className="font-chinese">{card.b.borrower.split(' ').slice(1).join(' ')}</span>
+          </p>
+          <p className="text-gray-light">
+            {t(BOOKING_STATUS[card.b.status].en, BOOKING_STATUS[card.b.status].zh)} · <span className="font-english">{md(card.b.start)}–{md(card.b.end)}</span>
+          </p>
+          {card.b.reason && (
+            <div className="mt-1">
+              <p className="text-gray-light">{t('Purpose', '使用原因')}</p>
+              <p className="font-chinese whitespace-pre-wrap break-words">{card.b.reason}</p>
+            </div>
+          )}
+        </div>,
+        document.body
       )}
     </div>
   )

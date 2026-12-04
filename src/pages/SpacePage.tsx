@@ -2,7 +2,7 @@
  * 空間租借頁面 - React 新版
  */
 
-import { BTN, BTN_INVERT, BTN_TOOL } from '@/components/common/btn'
+import { BTN, BTN_INVERT, BTN_TOOL, legendFilterCls } from '@/components/common/btn'
 import React, { useState, useMemo, useRef, useEffect } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import Header from '../components/layouts/Header'
@@ -25,6 +25,7 @@ import { sortBlockIds } from '../components/cart/cartHelpers'
 import { useT } from '../stores/langStore'
 import { useAreaName } from '../services/contentService'
 import Collapse from '../components/common/Collapse'
+import { SearchBox } from '../components/admin/adminUi'
 import { NAV_HOVER, navItemCls } from '../components/common/navItem'
 
 // 子分類項目（主分類用共用的 navItemCls）：icon 那側 padding 少 4px，一般字重。
@@ -126,6 +127,8 @@ const SpacePage: React.FC = () => {
   const [legendOpen, setLegendOpen] = useState(false) // lg 以下才有作用
   // 檢視切換（2026-11-29，同設備頁）：清單＝地圖／教室（選取、加入清單）；現況＝空間 × 日期，一眼看每天哪些被借走（DailyStatus）
   const [view, setView] = useState<View>('list')
+  // 搜尋教室名稱（清單、現況都吃；編號區沒有搜尋，2026-12-03 Bernard）
+  const [search, setSearch] = useState('')
   // 現況的資料一打開頁面就先抓，切過去不用等（失敗的話切過去時會再抓一次、顯示錯誤）
   useEffect(() => { loadSpaceStatus(toDateKey(new Date())).catch(() => {}) }, [])
   // 狀態篩選 - 添加 partial 狀態
@@ -199,6 +202,8 @@ const SpacePage: React.FC = () => {
     const db = spaceBlocks[c.id]
     return db ? { ...c, name: db.name || c.name, enName: db.en_name || c.enName, price: db.deposit, image: db.image_url || c.image } : c
   })
+  const q = search.trim().toLowerCase()
+  const searchedClassrooms = classroomData.filter(c => !q || [c.name, c.enName].some(n => n.toLowerCase().includes(q)))
 
   // 檢查教室是否在購物車中
   const isClassroomInCart = (id: string) => cart.some(item => item.id === id && item.category === 'classroom')
@@ -210,7 +215,7 @@ const SpacePage: React.FC = () => {
 
   // 篩選教室 - 先濾掉後台關閉的，再根據 statusFilters 狀態
   const filteredClassrooms = useMemo(() => {
-    const openClassrooms = classroomData.filter(c => isClassroomOpen(c.id))
+    const openClassrooms = searchedClassrooms.filter(c => isClassroomOpen(c.id))
     if (statusFilters.size === 0 || statusFilters.size === 3) {
       // 顯示所有開放教室
       return openClassrooms
@@ -225,7 +230,7 @@ const SpacePage: React.FC = () => {
       if (statusFilters.has('partial') && partial) return true
       return false
     })
-  }, [statusFilters, cart, spaceBlocks, rentedIds, partialIds])
+  }, [statusFilters, cart, spaceBlocks, rentedIds, partialIds, q])
 
   // 處理區塊選擇（只能選擇當前子分類的區塊）
   // 部分時段 popup 確認：空間日期改成那段，清單裡的空間品項一起改日期；
@@ -530,7 +535,7 @@ const SpacePage: React.FC = () => {
   // 後台關閉的（A508、後陽台）也列，標「不開放」（2026-12-01 Bernard：看得到狀況、還是不給借）；格子照左邊區域的順序，group＝區域名（現況表左邊一欄）
   const allBlocks = { ...spaceBlocks, ...closedSpaces }
   const statusRows = selectedMainCategory === 'Classroom'
-    ? classroomData.map(c => ({ id: c.id, name: t(c.enName, c.name), closed: !isClassroomOpen(c.id) }))
+    ? searchedClassrooms.map(c => ({ id: c.id, name: t(c.enName, c.name), closed: !isClassroomOpen(c.id) }))
     : Object.entries(AREA_MAPPING)
         .filter(([sub]) => !selectedSubCategory || sub === selectedSubCategory)
         .flatMap(([sub, areas]) => sortBlockIds(Object.keys(allBlocks).filter(id => areas.includes(allBlocks[id].area)))
@@ -545,6 +550,17 @@ const SpacePage: React.FC = () => {
 
       <main className="flex-1 pt-[calc(var(--gutter)+4rem)] max-lg:pt-[calc(var(--gutter)+3rem)] flex flex-col overflow-hidden relative">
         {/* 沒有下邊距：內容直接捲到日期列的上緣，間距由日期列自己的 padding 給（同設備頁） */}
+        {/* 桌機右上角：清單／現況切換（教室的話左邊再一個搜尋框），跟左邊的返回箭頭中線對齊（同設備頁，2026-12-03 Bernard）。
+            往上凸 6px，放在下面那層會被 overflow-hidden 切掉，所以放外面這個不佔高度的 container。
+            z-10：要比日期列（z-20）往上展開的日曆低，日曆打開時才會被蓋住 */}
+        <div className="container relative max-lg:hidden">
+          <div className="absolute -top-1.5 right-[var(--gutter)] z-10 flex gap-2">
+            {selectedMainCategory === 'Classroom' && (
+              <SearchBox value={search} onChange={setSearch} placeholder={t('Search classrooms', '搜尋教室')} className="w-56" />
+            )}
+            <ViewToggle view={view} onChange={setView} />
+          </div>
+        </div>
         <div className="container flex flex-1 gap-6 overflow-hidden items-stretch max-lg:flex-col max-lg:gap-3 max-lg:overflow-y-auto">
           {/* 左側欄位：20% */}
           {/* 桌機側欄比畫面高時（矮的螢幕、編號區展開＋現況圖例）整欄可以往下捲，不會互相蓋住 */}
@@ -553,7 +569,10 @@ const SpacePage: React.FC = () => {
             <div className="flex-shrink-0 max-lg:flex max-lg:items-center max-lg:gap-3">
               <BackButton className="max-md:hidden" />
               <h1 className="text-white text-xl mb-6 max-lg:mb-0 max-lg:text-md max-md:hidden">{t('Space', '空間')}</h1>
-              {/* lg 以下的清單／現況切換：一顆，顯示的是點了會換過去的那個（同設備頁） */}
+              {/* lg 以下：教室才有搜尋框（同設備頁）；清單／現況切換一顆，顯示的是點了會換過去的那個 */}
+              {selectedMainCategory === 'Classroom' && (
+                <SearchBox value={search} onChange={setSearch} placeholder={t('Search classrooms', '搜尋教室')} className="lg:hidden flex-1 min-w-0" />
+              )}
               <div className="lg:hidden ml-auto"><ViewToggle view={view} onChange={setView} /></div>
               {/* lg 以下圖例收起來，這顆展開；有篩選時標粉點，收著也看得出來。狀態篩選只有清單有 */}
               {view === 'list' && (
@@ -635,39 +654,33 @@ const SpacePage: React.FC = () => {
             {selectedMainCategory === 'Classroom' && view === 'list' && (
               <div className="absolute bottom-0 left-0 right-0 flex-shrink-0 max-lg:static">
                 <Collapse open={legendOpen} below="lg">
-                <div className="flex flex-col gap-3 max-lg:flex-row max-lg:flex-wrap max-lg:gap-x-4 max-lg:gap-y-1 max-lg:pt-3">
+                <div className="flex flex-col items-start gap-3 max-lg:flex-row max-lg:flex-wrap max-lg:gap-x-4 max-lg:gap-y-1 max-lg:pt-3">
                   <button
                     onClick={() => toggleStatusFilter('available')}
-                    className={`flex items-center gap-2 ${statusFilters.has('available') ? 'cursor-pointer' : BTN}`}
+                    className={legendFilterCls(statusFilters.has('available'))}
                   >
                     <div className="w-3 h-3 bg-green"></div>
-                    <span className={`text-xs ${
-                      statusFilters.has('available') ? 'text-white' : 'text-gray-light'
-                    }`}>
+                    <span>
                       {t('Available', '全時段借用')}
                     </span>
                   </button>
 
                   <button
                     onClick={() => toggleStatusFilter('unavailable')}
-                    className={`flex items-center gap-2 ${statusFilters.has('unavailable') ? 'cursor-pointer' : BTN}`}
+                    className={legendFilterCls(statusFilters.has('unavailable'))}
                   >
                     <div className="w-3 h-3 bg-pink"></div>
-                    <span className={`text-xs ${
-                      statusFilters.has('unavailable') ? 'text-white' : 'text-gray-light'
-                    }`}>
+                    <span>
                       {t('Unavailable', '不可借用')}
                     </span>
                   </button>
 
                   <button
                     onClick={() => toggleStatusFilter('partial')}
-                    className={`flex items-center gap-2 ${statusFilters.has('partial') ? 'cursor-pointer' : BTN}`}
+                    className={legendFilterCls(statusFilters.has('partial'))}
                   >
                     <div className="w-3 h-3 bg-orange"></div>
-                    <span className={`text-xs ${
-                      statusFilters.has('partial') ? 'text-white' : 'text-gray-light'
-                    }`}>
+                    <span>
                       {t('Partially Available', '部分時段借用')}
                     </span>
                   </button>
@@ -681,10 +694,8 @@ const SpacePage: React.FC = () => {
             {view === 'status' && <StatusLegend className="max-lg:hidden flex-shrink-0 pt-6 pb-6 flex flex-col items-start gap-3 text-white" />}
           </div>
 
-          {/* 右側欄位：80%；右上角放清單／現況切換（桌機，同設備頁）。現況時 lg 以下 min-h-0：表格自己捲、表頭才釘得住 */}
+          {/* 右側欄位：80%；右上角放清單／現況切換（桌機，同設備頁），教室的話左邊再一個搜尋框。現況時 lg 以下 min-h-0：表格自己捲、表頭才釘得住 */}
           <div className={`relative w-[80%] max-lg:w-full min-w-0 flex-1 flex gap-12 max-lg:flex-col max-lg:gap-4 ${view === 'status' ? 'max-lg:min-h-0' : ''}`}>
-            {/* z-10 同設備頁：要比日期列（z-20）往上展開的日曆低，日曆打開時才會被蓋住 */}
-            <div className="absolute top-3 right-0 z-10 max-lg:hidden"><ViewToggle view={view} onChange={setView} /></div>
             {view === 'status' && <DailyStatus rows={statusRows} />}
             {/* 編號區內容：常駐不卸載，只切 display（contents＝不影響原本 flex 版面）。
                 卸載會讓每次切回都重抓／重注入 SVG、重綁所有格子事件，卡住側欄展開動畫 */}
@@ -730,42 +741,36 @@ const SpacePage: React.FC = () => {
                   {/* 狀態篩選 Legend - 可點擊 */}
                   {/* 顏色與 numbered-area.css 的 SVG 格子顏色一致 */}
                   <Collapse open={legendOpen} below="lg">
-                  <div className="mb-6 flex flex-col gap-3 relative z-20 max-lg:mb-3 max-lg:flex-row max-lg:flex-wrap max-lg:gap-x-4 max-lg:gap-y-1">
+                  <div className="mb-6 flex flex-col items-start gap-3 relative z-20 max-lg:mb-3 max-lg:flex-row max-lg:flex-wrap max-lg:gap-x-4 max-lg:gap-y-1">
                     <button
                       onClick={() => toggleStatusFilter('available')}
-                      className={`flex items-center gap-2 ${statusFilters.has('available') ? 'cursor-pointer' : BTN}`}
+                      className={legendFilterCls(statusFilters.has('available'))}
                     >
                       {/* Available: 不透明淺綠色 color-mix(in srgb, var(--color-green) 50%, transparent) */}
                       <div className="w-3 h-3 bg-green/50"></div>
-                      <span className={`text-xs ${
-                        statusFilters.has('available') ? 'text-white' : 'text-gray-light'
-                      }`}>
+                      <span>
                         {t('Available', '可借用')}
                       </span>
                     </button>
 
                     <button
                       onClick={() => toggleStatusFilter('unavailable')}
-                      className={`flex items-center gap-2 ${statusFilters.has('unavailable') ? 'cursor-pointer' : BTN}`}
+                      className={legendFilterCls(statusFilters.has('unavailable'))}
                     >
                       {/* Unavailable: pink，與 SVG is-rented 一致 */}
                       <div className="w-3 h-3 bg-pink"></div>
-                      <span className={`text-xs ${
-                        statusFilters.has('unavailable') ? 'text-white' : 'text-gray-light'
-                      }`}>
+                      <span>
                         {t('Unavailable', '不可借用')}
                       </span>
                     </button>
 
                     <button
                       onClick={() => toggleStatusFilter('partial')}
-                      className={`flex items-center gap-2 ${statusFilters.has('partial') ? 'cursor-pointer' : BTN}`}
+                      className={legendFilterCls(statusFilters.has('partial'))}
                     >
                       {/* Partial: orange */}
                       <div className="w-3 h-3 bg-orange"></div>
-                      <span className={`text-xs ${
-                        statusFilters.has('partial') ? 'text-white' : 'text-gray-light'
-                      }`}>
+                      <span>
                         {t('Partially Available', '部分時段可借用')}
                       </span>
                     </button>
@@ -813,11 +818,15 @@ const SpacePage: React.FC = () => {
                       <div className="flex flex-col gap-1 mb-2">
                         <span className="text-xs text-gray-light">{t('Selected Area', '選擇區塊')}</span>
                       </div>
-                      <div className="max-h-60 overflow-y-auto pr-2 custom-scrollbar mb-4">
-                        <span className="text-md font-english font-normal break-words">
-                          {sortedSelectedBlocks.length > 0 ? sortedSelectedBlocks.join(', ') : '--'}
-                        </span>
-                      </div>
+                      {/* 全選時只列頭三格＋最後一格，中間 …（2026-12-04 Bernard：整串列出來沒意義）；
+                          自己選的照樣全列，最多三行、多的在裡面捲 */}
+                      <p className="mb-4 max-h-[3lh] overflow-y-auto pr-2 custom-scrollbar text-md font-english font-normal break-words">
+                        {sortedSelectedBlocks.length === 0
+                          ? '--'
+                          : allAvailableSelected && sortedSelectedBlocks.length > 5
+                            ? [...sortedSelectedBlocks.slice(0, 3), '…', sortedSelectedBlocks[sortedSelectedBlocks.length - 1]].join(', ')
+                            : sortedSelectedBlocks.join(', ')}
+                      </p>
 
                       {/* 全選和清除按鈕（icon＋文字）- 靠左對齊 */}
                       <div className="flex gap-2">

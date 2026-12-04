@@ -204,8 +204,8 @@
     規則是「名稱結尾是（午班）與（晚班）、其餘相同的兩個設備併成一張卡片」（`EquipmentGrid` 的 `shiftGroups`），不限雷切機；
     清單、訂單、收據、後台訂單頁上是「雷切機（午班）」加借的那幾天（`timeUtils.daysLabel`，例：11/17–11/19、11/24）。一次借 1 台。
     清單改了日期、選的日子落在新日期外，或那格被別人先借走：清單標出來並鎖住送出，請學生移除後重選（`cartHelpers.reservedFor`）。
-  - **還沒做**：「修改訂單」不能加雷切機（那裡沒有選時段的視窗，`ModifyOrderDialog` 不列分時段的設備）；
-    同類型限一張，所以手上有未歸還的設備單時借不到雷切機——要的話取消重借，或之後補上。
+  - **修改訂單也能加雷切機、改時段**（2026-12-04）：`ModifyOrderDialog` 的新增選單裡選雷切機開同一個 `ShiftDialog`；
+    `modify_my_order`（`modify-order.sql`）照 `submit_orders` 的規則擋，只查這次新加的日子；取件後已點交的時段不能改。
   - **兩班都借**＝兩個都加進清單（不用同一天），押金只收一份（取兩班裡較高的）、算 1 件（Bernard 2026-11-14 定）；借幾個時段押金都一樣。
     **內建規則，不用在後台建組合**：前端 `bundleUtils.shiftPairBundles` 從設備名稱推出「XX（午班＋晚班）」接在後台組合後面一起湊
     （`equipmentService.loadBundles`，清單、訂單明細、收據都顯示成一組），server 是 `equipment_bundle_calc` 裡分時段那一段。兩邊同規則，改一邊要改另一邊。

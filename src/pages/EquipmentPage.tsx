@@ -3,7 +3,7 @@
  * 對應原本的 equipment.html
  */
 
-import { BTN, BTN_INVERT, BTN_TOOL } from '@/components/common/btn'
+import { BTN_INVERT, BTN_TOOL, legendFilterCls } from '@/components/common/btn'
 import React, { useState, useEffect } from 'react'
 import { useLocation } from 'react-router-dom'
 import Header from '../components/layouts/Header'
@@ -67,8 +67,11 @@ const EquipmentPage: React.FC = () => {
   // 檢視切換（2026-11-14）：清單＝原本的型錄（選數量、加入清單）；現況＝設備 × 日期，一眼看每天還能借幾個（EquipmentStatus）
   const [view, setView] = useState<View>('list')
 
-  // 搜尋名稱（lg 以下才有搜尋框；清單、現況都吃）
+  // 搜尋名稱（清單、現況都吃）：lg 以下在上方那列，桌機在右上角切換鈕左邊（2026-12-03 Bernard）
   const [search, setSearch] = useState('')
+
+  // 單個／組合切換（2026-12-03 Bernard）：關＝只列單個設備（預設）、開＝只列組合。只有清單有（現況一個設備一列，沒有組合）
+  const [bundleMode, setBundleMode] = useState(false)
 
   // 分類列表：全部＋固定分類（與後台設備管理共用 EQUIPMENT_CATEGORIES）＋收藏
   const categories = [
@@ -83,6 +86,14 @@ const EquipmentPage: React.FC = () => {
 
       <main className="flex-1 pt-[calc(var(--gutter)+4rem)] max-lg:pt-[calc(var(--gutter)+3rem)] flex flex-col overflow-hidden relative">
         {/* 沒有下邊距：清單直接捲到日期列的上緣，間距由日期列自己的 padding 給（手機 2026-11-29、桌機 2026-11-30） */}
+        {/* 桌機右上角：搜尋框＋清單／現況切換，跟左邊的返回箭頭中線對齊（2026-12-03 Bernard：原本離表頭太近）。
+            箭頭中線在內容頂端往下 12px、這列高 36px，要往上凸 6px——放在下面那層會被 overflow-hidden 切掉，所以放外面這個不佔高度的 container */}
+        <div className="container relative max-lg:hidden">
+          <div className="absolute -top-1.5 right-[var(--gutter)] z-10 flex gap-2">
+            <SearchBox value={search} onChange={setSearch} placeholder={t('Search equipment', '搜尋設備')} className="w-56" />
+            <ViewToggle view={view} onChange={setView} />
+          </div>
+        </div>
         <div className="container flex flex-1 gap-6 overflow-hidden items-stretch max-lg:flex-col">
           {/* 左側欄位：20% */}
           {/* lg 以下 overflow-visible：分類那一排要伸進 container 的左右邊距（見下面 nav） */}
@@ -93,7 +104,7 @@ const EquipmentPage: React.FC = () => {
               <h1 className="text-white text-xl mb-6 max-lg:mb-0 max-lg:text-md max-md:hidden">{t('Equipment', '設備')}</h1>
             </div>
 
-            {/* lg 以下（2026-11-19）：搜尋框＋切換檢視（一顆）＋狀態篩選。桌機沒有這列：切換鈕在右邊清單的右上角、圖例固定在左下 */}
+            {/* lg 以下（2026-11-19）：搜尋框＋切換檢視（一顆）＋狀態篩選。桌機沒有這列：搜尋框與切換鈕在右邊清單的右上角、圖例固定在左下 */}
             <div className="lg:hidden flex-shrink-0 flex items-center gap-2 md:mt-3">
               <SearchBox value={search} onChange={setSearch} placeholder={t('Search equipment', '搜尋設備')} className="flex-1 min-w-0" />
               <ViewToggle view={view} onChange={setView} />
@@ -136,45 +147,60 @@ const EquipmentPage: React.FC = () => {
                 ))}
               </nav>
 
+              {/* 單件｜組合（分類下面，2026-12-03 Bernard，參考圖是一顆開關）：灰底的全圓膠囊，裡面一顆白色圓鈕滑到選中的那半邊（transform 動畫，非 hover 可以有）；
+                  白鈕四周只露 4px 灰邊，兩半同寬（w-16）。整顆 36px＝工具鈕高（Bernard：不用太大）。全圓角本身就同心：外 18px − 4px＝裡面 14px。
+                  沒選中的那半 hover＝選中的樣子（白底黑字）。lg 以下排在分類膠囊與清單之間 */}
+              {view === 'list' && (
+                <div role="radiogroup" aria-label={t('Show', '顯示')} className="relative flex-shrink-0 self-start grid grid-cols-2 p-1 rounded-full bg-gray-dark max-lg:mt-6">
+                  <span aria-hidden="true" className={`absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-full bg-white transition-transform duration-200 ease-out ${bundleMode ? 'translate-x-full' : ''}`} />
+                  {([[false, 'Single', '單件'], [true, 'Sets', '組合']] as const).map(([v, en, zh]) => (
+                    <button
+                      key={zh}
+                      type="button"
+                      role="radio"
+                      aria-checked={bundleMode === v}
+                      onClick={() => setBundleMode(v)}
+                      className={`relative w-16 h-7 rounded-full text-sm leading-none whitespace-nowrap ${bundleMode === v ? 'text-black cursor-pointer' : `text-white ${BTN_INVERT}`}`}
+                    >
+                      {t(en, zh)}
+                    </button>
+                  ))}
+                </div>
+              )}
+
               {/* 中間空白區域 - 自動填充 */}
               <div className="flex-1 max-lg:hidden"></div>
 
               {/* 狀態篩選 Legend - 底部（只有清單有；現況的圖例在它自己上方） */}
               <div className={`flex-shrink-0 ${view === 'list' ? '' : 'hidden'}`}>
                 <Collapse open={legendOpen} below="lg">
-                <div className="flex flex-col gap-3 max-lg:flex-row max-lg:flex-wrap max-lg:gap-x-4 max-lg:gap-y-1 max-lg:pt-3">
+                <div className="flex flex-col items-start gap-3 max-lg:flex-row max-lg:flex-wrap max-lg:gap-x-4 max-lg:gap-y-1 max-lg:pt-3">
                   <button
                     onClick={() => toggleStatusFilter('available')}
-                    className={`flex items-center gap-2 ${BTN}`}
+                    className={legendFilterCls(statusFilters.has('available'))}
                   >
                     <div className="w-3 h-3 bg-green"></div>
-                    <span className={`text-xs ${
-                      statusFilters.has('available') ? 'text-white' : 'text-gray-light'
-                    }`}>
+                    <span>
                       {t('Available', '全時段借用')}
                     </span>
                   </button>
 
                   <button
                     onClick={() => toggleStatusFilter('unavailable')}
-                    className={`flex items-center gap-2 ${BTN}`}
+                    className={legendFilterCls(statusFilters.has('unavailable'))}
                   >
                     <div className="w-3 h-3 bg-pink"></div>
-                    <span className={`text-xs ${
-                      statusFilters.has('unavailable') ? 'text-white' : 'text-gray-light'
-                    }`}>
+                    <span>
                       {t('Unavailable', '不可借用')}
                     </span>
                   </button>
 
                   <button
                     onClick={() => toggleStatusFilter('partial')}
-                    className={`flex items-center gap-2 ${BTN}`}
+                    className={legendFilterCls(statusFilters.has('partial'))}
                   >
                     <div className="w-3 h-3 bg-orange"></div>
-                    <span className={`text-xs ${
-                      statusFilters.has('partial') ? 'text-white' : 'text-gray-light'
-                    }`}>
+                    <span>
                       {t('Partially Available', '部分時段借用')}
                     </span>
                   </button>
@@ -186,12 +212,11 @@ const EquipmentPage: React.FC = () => {
             </div>
           </div>
 
-          {/* 右側欄位：80% - 可滾動；右上角（清單表頭上方的留白）放清單／現況切換 */}
+          {/* 右側欄位：80% - 可滾動；右上角（清單表頭上方的留白）放搜尋框＋清單／現況切換 */}
           <div className="w-[80%] max-lg:w-full min-w-0 flex-1 relative flex flex-col overflow-hidden">
-            <div className="absolute top-3 right-0 z-10 max-lg:hidden"><ViewToggle view={view} onChange={setView} /></div>
             <div className="flex-1 min-h-0 overflow-y-auto">
               {view === 'list'
-                ? <EquipmentGrid selectedCategory={selectedCategory} statusFilters={statusFilters} search={search} />
+                ? <EquipmentGrid selectedCategory={selectedCategory} statusFilters={statusFilters} search={search} bundleMode={bundleMode} />
                 : <EquipmentStatus selectedCategory={selectedCategory} search={search} />}
             </div>
           </div>

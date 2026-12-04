@@ -23,7 +23,7 @@
   --color-black: #000000;
   --color-white: #ffffff;
   --color-gray-light: #a4a4a4;  /* 輔助文字、標籤、未選中、對話框「取消」、白底上的分隔線 */
-  --color-gray-mid: #545454;    /* 分隔線、卡片／輸入框邊框、佔位字、不可選日期、地圖未開放格、後台停用字、灰鈕／搜尋框的 focus 底 */
+  --color-gray-mid: #545454;    /* 分隔線、卡片／輸入框邊框、佔位字、不可選日期、地圖未開放格、後台停用字、灰鈕的 focus 底、白底搜尋框的佔位字 */
   --color-gray-dark: #333333;   /* 灰鈕／chip／tooltip 底、左側選單 hover 底、後台工具列（鈕、搜尋框、下拉）、開關 off（2026-11-02 加：gray-mid 當填色太亮，且前後台灰鈕原本一邊 gray-mid 一邊 white/10） */
   --color-gray-darker: #151515; /* 面板、下拉、通知、輸入框底、縮圖底 */
   --color-green: #00ff80;       /* 有現貨、已選格、已歸還、完成勾、借用資訊已填、好寶寶；地圖可借用＝green/50、開關 on＝green/50 */

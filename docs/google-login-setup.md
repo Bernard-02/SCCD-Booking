@@ -88,7 +88,7 @@
 
 ## 後台用 Gmail 登入
 
-後台用學會 Gmail 登入（2026-11-07 定：不用個人 Gmail 當後台）。學會 Gmail 申請好才做，步驟併在下面「轉給學會 Gmail」第 4 步；在那之前後台用學號 `sccdsa`＋密碼登入。
+後台用學會 Gmail 登入（2026-11-07 定）。**2026-12-04 Bernard 改**：他之後不一定有學會 Gmail 的權限，所以他的個人 Gmail 也要能進後台——另開一個管理員帳號綁他的 Gmail（`role=admin` 可以不只一個，程式沒有寫死 `sccdsa`；做法在後台階段定）。學會 Gmail 申請好才做，步驟併在下面「轉給學會 Gmail」第 4 步；在那之前後台用學號 `sccdsa`＋密碼登入。
 
 1. **SQL Editor** 把 `sccdsa` 帳號的 email 換成這個 Gmail，Google 登入才會接到同一個帳號（Gmail 不是學校網域，被當成新帳號會擋下）：
    ```sql
@@ -108,7 +108,7 @@
 
 1. **加新擁有者**：用個人 Gmail 到 Google Cloud **IAM & Admin → IAM → Grant access**，填學會 Gmail、角色選 **Owner**。學會 Gmail 收到邀請信後要按接受。
 2. **改聯絡信箱**：改用學會 Gmail 登入 Google Cloud，到 **Google Auth Platform → Branding** 把 User support email 和 Developer contact 改成學會 Gmail。
-3. **移除個人帳號**：在 IAM 把個人 Gmail 移除。
+3. ~~移除個人帳號~~：**不移除**（2026-12-04 Bernard：個人 Gmail 留著當 Owner，長期維護用）。
 4. **換後台帳號**：SQL Editor 執行下面三句，Gmail 要全部小寫。最後一句是清掉舊 Gmail 的連結，沒接過也可以跑：
    ```sql
    update auth.users set email = '學會Gmail', email_confirmed_at = now()
@@ -118,7 +118,7 @@
      where provider = 'google'
        and user_id = (select id from public.students where student_id = 'sccdsa');
    ```
-5. **實測**：個人 Gmail 按 Google 登入應被擋下，學會 Gmail 應進後台。
+5. **實測**：學會 Gmail 應進後台；Bernard 的個人 Gmail 進他自己的管理員帳號；其他私人 Gmail 應被擋下。
 
 ## 交接
 

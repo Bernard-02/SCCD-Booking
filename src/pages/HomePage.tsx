@@ -55,7 +55,6 @@ const HomePage = () => {
     role === 'admin' ? '/admin/orders' : redirectUrl?.startsWith('/') ? redirectUrl : '/catalog'
   const [studentId, setStudentId] = useState('')
   const [password, setPassword] = useState('')
-  const [rememberMe, setRememberMe] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
   const [studentIdError, setStudentIdError] = useState('')
   const [passwordError, setPasswordError] = useState('')
@@ -75,7 +74,7 @@ const HomePage = () => {
 
   // Google 按鈕由 Google 畫（authService.renderGoogleButton），切回 Google 模式時重畫；選完帳號在本頁登入，不跳頁。
   // Google 登入不記住（2026-11-21 Bernard，原本一律記住）：每次開站自己按一下 Google 鈕——開站就自動跳進去反而怪，按一下也很快。
-  // 只存在這個分頁（sessionStorage），關掉分頁就登出、重新整理不會。記住我只留給學號密碼（學會櫃檯的 sccdsa）
+  // 只存在這個分頁（sessionStorage），關掉分頁就登出、重新整理不會。學號密碼也一樣（記住我 2026-12-04 Bernard 拿掉）
   const googleBtnRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const el = googleBtnRef.current
@@ -115,7 +114,7 @@ const HomePage = () => {
     if (idError || pwError || pending) return
 
     setPending(true)
-    const result = await login(studentId.trim(), password, rememberMe)
+    const result = await login(studentId.trim(), password)
     setPending(false)
 
     if (result.success) {
@@ -213,20 +212,6 @@ const HomePage = () => {
                 <p className="h-9 pt-2 px-2 text-2xs text-error" aria-live="polite">{passwordError || sessionNotice}</p>
               </div>
 
-              {/* 記住我（忘記密碼 2026-11-09 拿掉：一律 Google 登入，不做 SMTP；sccdsa 忘記密碼到 Supabase 後台重設） */}
-              <div className="flex items-center px-1">
-                <label className="flex items-center gap-2 cursor-pointer">
-                  {/* 全站共用圓形 checkbox（css/common.css .custom-checkbox） */}
-                  <input
-                    type="checkbox"
-                    checked={rememberMe}
-                    onChange={(e) => setRememberMe(e.target.checked)}
-                    className="custom-checkbox"
-                  />
-                  <span className="text-xs text-gray-light">{t('Remember Me', '記住我')}</span>
-                </label>
-              </div>
-
               {/* 送出後等回應：鈕改成「登入中…」、不能再按（不用 disabled：那會整顆 20%，字看不清楚） */}
               <button
                 type="submit"
@@ -256,8 +241,11 @@ const HomePage = () => {
               </Link>
             </div>
 
+            {/* 登入和外部連結之間一條分隔線，上下一樣寬（2026-12-03 Bernard；原本只隔 80px／手機 24px） */}
+            <hr className="my-10 max-md:my-6 border-gray-mid" />
+
             {/* 工作室／攝影棚外部連結：一個一行 */}
-            <div className="mt-20 flex flex-col gap-5 max-md:mt-6 max-md:gap-3">
+            <div className="flex flex-col gap-5 max-md:gap-3">
               {STUDIO_LINKS.map(({ en, zh, href, icon }) => (
                 <a
                   key={href}

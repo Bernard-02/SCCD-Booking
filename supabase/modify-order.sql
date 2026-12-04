@@ -15,7 +15,10 @@ alter table public.order_items add column if not exists handed_over_by text;    
 alter table public.orders add column if not exists items_updated_at timestamptz;                       -- 學生最後一次改品項
 
 -- ---------- 學生：修改品項 ----------
--- p_items＝改完後的完整設備清單 [{item_id, quantity}]（不在清單內＝移除，取件後不可移除已點交的）
+-- p_items＝改完後的完整設備清單 [{item_id, quantity, days?}]（不在清單內＝移除，取件後不可移除已點交的）
+-- 分時段的設備（雷切機，名稱結尾（午班）／（晚班））也能加（2026-12-04 Bernard）：days＝選的日子，檢查同 submit_orders——
+--   要在租借日期內、那一班有開（週六日、公休）、今天的班還沒過、那幾天沒被別人借走；只檢查這次新加的日子，原本就有的不重查。
+--   取件後已點交的時段不能改（同「已取件的設備不能減少」），可以另外加（待點交）。
 create or replace function public.modify_my_order(p_rental_number text, p_items jsonb)
 returns void
 language plpgsql
@@ -34,6 +37,13 @@ declare
   v_reserved int;
   v_since timestamptz; -- 待點交列的起算時間（24 工作時未領自動取消）
   v_eq public.equipment%rowtype;
+  v_shift boolean;     -- 分時段的設備（雷切機）
+  v_days date[];       -- 這個品項要佔的日子：分時段＝選的那幾天，其餘 null＝整段
+  v_old_days date[];   -- 本單原本的日子（分時段的才有）
+  v_new_days date[];   -- 這次新加的日子（只檢查這些有沒有開、有沒有過）
+  v_span date[];       -- 算撞期用：v_days 或整段每一天
+  v_bad date;
+  v_today date := (now() at time zone 'Asia/Taipei')::date;
 begin
   if v_uid is null then
     raise exception '未登入';
@@ -97,7 +107,25 @@ begin
 
     select coalesce(sum(quantity), 0) into v_cur
       from public.order_items where order_id = v_order.id and item_id = v_id;
-    continue when v_qty = v_cur;
+
+    -- 分時段的設備：要帶 days（選的日子）；其餘設備一律整段，帶了 days 也不理（同 submit_orders）
+    v_shift := exists (select 1 from public.equipment where id = v_id and name ~ '[（(](午班|晚班)[）)]\s*$');
+    v_days := null;
+    v_old_days := null;
+    if v_shift then
+      if jsonb_typeof(v_item -> 'days') <> 'array' then
+        raise exception '雷切機請選擇時段';
+      end if;
+      select array_agg(s.d order by s.d) into v_days
+        from (select distinct x::date as d from jsonb_array_elements_text(v_item -> 'days') x) s;
+      if v_days is null or v_days[1] < v_order.start_date or v_days[array_upper(v_days, 1)] > v_order.end_date then
+        raise exception '雷切機選的時段不在租借日期內，請重新選擇時段';
+      end if;
+      select array_agg(distinct d order by d) into v_old_days
+        from public.order_items oi, unnest(oi.days) d
+        where oi.order_id = v_order.id and oi.item_id = v_id;
+    end if;
+    continue when v_qty = v_cur and v_days is not distinct from v_old_days;
 
     -- 鎖設備列（同 submit_orders），避免兩人同時搶最後一件
     select * into v_eq from public.equipment where id = v_id for update;
@@ -105,10 +133,35 @@ begin
       raise exception '設備不存在：%', v_id;
     end if;
 
-    if v_qty > v_cur then
+    if v_shift then
+      -- 取件後已點交的時段不能改（要多借的另外加，會是待點交）
+      if v_picked and exists (select 1 from public.order_items where order_id = v_order.id and item_id = v_id and not pickup_pending) then
+        raise exception '已取件的雷切機不能改時段';
+      end if;
+      v_new_days := array(select unnest(v_days) except select unnest(coalesce(v_old_days, '{}'::date[])));
+      -- 那一班沒開（週六日、公休整天、只休那一班）
+      select min(d) into v_bad
+        from unnest(v_new_days) d
+        where extract(isodow from d) in (6, 7)
+           or exists (select 1 from public.closed_dates c
+                      where c.day = d
+                        and c.shift in ('all', case when v_eq.name ~ '午班[）)]\s*$' then 'noon' else 'evening' end));
+      if v_bad is not null then
+        raise exception '「%」% 沒有開放（系學會休息），請改借另一班或別天', v_eq.name, to_char(v_bad, 'FMMM/FMDD');
+      end if;
+      -- 今天已經結束的班（午班 13:00、晚班 19:00，同 submit_orders）
+      if v_today = any(v_new_days)
+         and (now() at time zone 'Asia/Taipei')::time >= (case when v_eq.name ~ '午班[）)]\s*$' then time '13:00' else time '19:00' end) then
+        raise exception '「%」今天的時段已經過了，請重新選擇時段', v_eq.name;
+      end if;
+    end if;
+
+    if v_qty > v_cur or (v_shift and v_days is distinct from v_old_days) then
       if v_cur = 0 and not v_eq.is_active then
         raise exception '「%」已下架，無法新增', v_eq.name;
       end if;
+      -- 撞期：同 submit_orders——對方只佔幾天（days）就看有沒有同一天，對方整段就看我要用的日子有沒有落在他的區間
+      v_span := coalesce(v_days, array(select g::date from generate_series(v_order.start_date, v_order.end_date, interval '1 day') g));
       select coalesce(sum(oi.quantity), 0) into v_reserved
         from public.order_items oi
         join public.orders o on o.id = oi.order_id
@@ -117,7 +170,10 @@ begin
           and o.id <> v_order.id
           and o.status in ('pending', 'in-progress', 'overdue')
           and o.start_date <= v_order.end_date
-          and (o.end_date >= v_order.start_date or o.status = 'overdue'); -- 逾期沒還一直佔到還回來
+          and (o.end_date >= v_order.start_date or o.status = 'overdue') -- 逾期沒還一直佔到還回來
+          and (case when oi.days is null
+                 then exists (select 1 from unnest(v_span) d where d >= o.start_date and (d <= o.end_date or o.status = 'overdue'))
+                 else oi.days && v_span end);
       if v_qty > v_eq.stock_quantity - v_reserved then
         raise exception '「%」該時段庫存不足（最多可借 %）',
           v_eq.name, greatest(v_eq.stock_quantity - v_reserved, 0);
@@ -133,16 +189,16 @@ begin
         from public.order_items where order_id = v_order.id and item_id = v_id and pickup_pending;
       delete from public.order_items where order_id = v_order.id and item_id = v_id and pickup_pending;
       if v_qty > v_held then
-        insert into public.order_items (order_id, item_type, item_id, name, quantity, deposit, changed_at, pickup_pending)
-        values (v_order.id, 'equipment', v_id, v_eq.name, v_qty - v_held, v_eq.deposit, coalesce(v_since, now()), true);
+        insert into public.order_items (order_id, item_type, item_id, name, quantity, deposit, changed_at, pickup_pending, days)
+        values (v_order.id, 'equipment', v_id, v_eq.name, v_qty - v_held, v_eq.deposit, coalesce(v_since, now()), true, v_days);
       end if;
     else
-      -- 取件前：直接改成最新數量
-      update public.order_items set quantity = v_qty, changed_at = now()
+      -- 取件前：直接改成最新數量（分時段的連日子一起換）
+      update public.order_items set quantity = v_qty, days = v_days, changed_at = now()
         where order_id = v_order.id and item_id = v_id;
       if not found then
-        insert into public.order_items (order_id, item_type, item_id, name, quantity, deposit, changed_at)
-        values (v_order.id, 'equipment', v_id, v_eq.name, v_qty, v_eq.deposit, now());
+        insert into public.order_items (order_id, item_type, item_id, name, quantity, deposit, changed_at, days)
+        values (v_order.id, 'equipment', v_id, v_eq.name, v_qty, v_eq.deposit, now(), v_days);
       end if;
     end if;
   end loop;

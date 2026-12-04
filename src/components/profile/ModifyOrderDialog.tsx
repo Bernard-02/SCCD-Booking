@@ -6,13 +6,17 @@
 
 import { BTN } from '@/components/common/btn'
 import React, { useEffect, useState } from 'react'
+import Collapse from '../common/Collapse'
 import { useDialogExit } from '@/hooks/useDialogExit'
 import { useEscClose } from '@/hooks/useEscClose'
 import CloseButton from '../common/CloseButton'
 import { Select } from '../admin/adminUi'
 import { createPortal } from 'react-dom'
-import { useEquipmentData, useBundles, useItemName, fetchEquipmentReserved, type ReservedInfo } from '../../services/equipmentService'
-import { calcBundles, SHIFT_RE } from '../../utils/bundleUtils'
+import { useEquipmentData, useBundles, useItemName, fetchEquipmentReserved, fetchEquipmentReservedDaily, type ReservedInfo } from '../../services/equipmentService'
+import { fetchClosedDates } from '../../services/ordersService'
+import { calcBundles, SHIFT_RE, shiftBaseName, type Bundle } from '../../utils/bundleUtils'
+import { dayKeysBetween, daysLabel, fromDateKey, shiftClosed, shiftPassed } from '../../utils/timeUtils'
+import ShiftDialog, { type Shift, type SlotState } from '../equipment/ShiftDialog'
 import { EQUIPMENT_CATEGORIES } from '../../types/equipment'
 import { useT } from '../../stores/langStore'
 import { useEnterConfirm } from '../../hooks/useEnterConfirm'
@@ -24,6 +28,7 @@ export interface ModifyLine {
   deposit: number
   quantity: number
   held: number
+  days?: string[] | null // 分時段的設備（雷切機）借的日子；其餘 null＝整段
 }
 
 interface Props {
@@ -34,7 +39,7 @@ interface Props {
   picked: boolean      // 已取件（租借中）：只能加
   depositPaid: boolean // 已繳押金：差額由學會現場計算
   lines: ModifyLine[]
-  onConfirm: (items: { item_id: string; quantity: number }[]) => Promise<string | null> // 失敗回傳原因
+  onConfirm: (items: { item_id: string; quantity: number; days?: string[] }[]) => Promise<string | null> // 失敗回傳原因
   onCancel: () => void
 }
 
@@ -57,7 +62,87 @@ const ModifyOrderDialog: React.FC<Props> = ({
     fetchEquipmentReserved(startDate, endDate).then(setReserved).catch(() => setReserved({}))
   }, [startDate, endDate])
 
-  useEscClose(true, onCancel)
+  // ---- 分時段的設備（雷切機）：修改訂單也能加、能改時段（2026-12-04 Bernard；原本不列）----
+  // 同設備頁：午班、晚班是兩個設備，選時段的視窗（ShiftDialog）一天一列、一班一格；結果存在品項的 days，server（modify_my_order）再擋一次
+  const [daily, setDaily] = useState<Record<string, Record<string, number>> | null>(null)
+  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
+  const [shiftFor, setShiftFor] = useState<string | null>(null) // 開著選時段視窗的那一對（午班那個的 id）
+  useEffect(() => {
+    fetchEquipmentReservedDaily(startDate, endDate).then(setDaily).catch(() => setDaily(null))
+    void fetchClosedDates().then(setClosed)
+  }, [startDate, endDate])
+  const isShift = (id: string) => SHIFT_RE.test(equipmentData[id]?.name ?? '')
+  // 午班 id → 那一對（名稱去掉結尾相同的午班＋晚班）
+  const shiftPairs = (() => {
+    const byBase: Record<string, { noon?: string; evening?: string }> = {}
+    for (const e of Object.values(equipmentData)) {
+      const m = e.name.match(SHIFT_RE)
+      if (m) (byBase[e.name.replace(SHIFT_RE, '')] ??= {})[m[1] === '午班' ? 'noon' : 'evening'] = e.id
+    }
+    return Object.fromEntries(Object.values(byBase).flatMap(p => (p.noon && p.evening ? [[p.noon, { noon: p.noon, evening: p.evening }]] : [])))
+  })() as Record<string, { noon: string; evening: string }>
+  const pairOf = (id: string) => Object.values(shiftPairs).find(p => p.noon === id || p.evening === id)
+  const orderDays = dayKeysBetween(fromDateKey(startDate), fromDateKey(endDate))
+  // 一格（班 × 天）：休息、今天已經結束、被別人借走（逐日佔用要扣掉這張單原本借的，那是自己的）
+  const slotState = (id: string, s: Shift, day: string): SlotState => {
+    if (shiftClosed(day, s, closed)) return 'closed'
+    if (shiftPassed(day, s)) return 'past'
+    const own = lines.find(l => l.id === id)
+    const ownQty = own && (!own.days || own.days.includes(day)) ? own.quantity : 0
+    const used = daily ? (daily[id]?.[day] ?? 0) : (reserved[id]?.reserved ?? 0)
+    return (equipmentData[id]?.originalQuantity ?? 0) - used + ownQty > 0 ? 'free' : 'taken'
+  }
+  // 取件後已點交的時段不能改（server 也擋）
+  const shiftLocked = (pair: { noon: string; evening: string }) =>
+    picked && [pair.noon, pair.evening].some(id => (rows.find(r => r.id === id)?.held ?? 0) > 0)
+  const confirmShift = (sel: Record<Shift, string[]>) => {
+    const pair = shiftFor && shiftPairs[shiftFor]
+    setShiftFor(null)
+    if (!pair) return
+    setRows(prev => {
+      let next = prev
+      for (const [id, days] of [[pair.noon, sel.noon], [pair.evening, sel.evening]] as const) {
+        const cur = next.find(r => r.id === id)
+        next = days.length === 0 ? next.filter(r => r.id !== id)
+          : cur ? next.map(r => (r.id === id ? { ...r, quantity: 1, days } : r))
+          : [...next, { id, name: equipmentData[id]?.name ?? '', deposit: equipmentData[id]?.deposit ?? 0, quantity: 1, held: 0, days }]
+      }
+      return next
+    })
+  }
+  // 拿掉這一對（兩班都拿掉）
+  const removeShift = (pair: { noon: string; evening: string }) =>
+    setRows(prev => prev.filter(r => r.id !== pair.noon && r.id !== pair.evening))
+  // 雷切機那一列的名稱下面：哪一班借哪幾天
+  const shiftDaysText = (pair: { noon: string; evening: string }) =>
+    ([[pair.noon, t('Noon', '午班')], [pair.evening, t('Evening', '晚班')]] as const)
+      .flatMap(([id, label]) => { const d = rows.find(r => r.id === id)?.days; return d?.length ? [`${label} ${daysLabel(d, t(', ', '、'))}`] : [] })
+      .join(t('; ', '；'))
+  // 雷切機那一列：名稱下面寫哪一班借哪幾天；可借欄空著（一班一台，看格子）；右邊改時段（開視窗）＋拿掉，取件後已點交的鎖住
+  const shiftRow = (key: string, name: string, pair: { noon: string; evening: string }) => {
+    const locked = shiftLocked(pair)
+    const pending = picked && [pair.noon, pair.evening].some(id => { const r = rows.find(x => x.id === id); return r && r.quantity > r.held })
+    return (
+      <div key={key} className={`${cols} !items-start py-3 border-b border-gray-mid`}>
+        <div className="text-xs text-white">
+          <div className="min-h-7 flex flex-wrap items-center gap-2">
+            {name}
+            {pending && <span className="text-yellow">{t('To pick up', '待點交')}</span>}
+          </div>
+          <div className="text-2xs text-gray-light">{shiftDaysText(pair)}</div>
+        </div>
+        <span />
+        <div className="h-7 flex items-center justify-center gap-3">
+          <button type="button" className={stepBtn} disabled={locked} onClick={() => setShiftFor(pair.noon)} aria-label={t('Change slots', '改時段')} title={t('Change slots', '改時段')}>
+            <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>edit</span>
+          </button>
+          <button type="button" className={stepBtn} disabled={locked || !fits(rows.filter(r => r.id !== pair.noon && r.id !== pair.evening))} onClick={() => removeShift(pair)} aria-label={t('Remove', '移除')} title={t('Remove', '移除')}>✕</button>
+        </div>
+      </div>
+    )
+  }
+
+  useEscClose(!shiftFor, onCancel) // 選時段的視窗開著時 Esc 只關那一個
 
   // 本單原有數量已算在佔用裡，要加回來才是這張單能用的上限
   const original = (id: string) => lines.find(l => l.id === id)?.quantity ?? 0
@@ -76,9 +161,38 @@ const ModifyOrderDialog: React.FC<Props> = ({
 
   // 件數與押金套用組合（湊滿一組算 1 件、押金只收一組），同 server 端 modify_my_order
   const calc = calcBundles(rows, bundles)
+  // 列表同清單頁（2026-12-04 Bernard）：湊成的組合一列（數量＝組數），湊不成組的才各列一列（數量＝扣掉組合用掉的）
+  const rowQty = (id: string) => rows.find(r => r.id === id)?.quantity ?? 0
+  const looseQty = (id: string) => calc.left[id] ?? 0
+  const rowOf = (id: string) => rows.find(r => r.id === id)
+  // 組合有哪些零件：點名稱旁的 chevron 在原地展開（彈窗裡不再開彈窗，2026-12-04 Bernard），預設收著
+  const [openSets, setOpenSets] = useState<Set<string>>(new Set())
+  const toggleSet = (id: string) => setOpenSets(prev => {
+    const next = new Set(prev)
+    if (!next.delete(id)) next.add(id)
+    return next
+  })
+  // 組合的 − ＋：所有零件一起加減一組的量（減到 0 的零件拿掉）
+  const withSet = (list: ModifyLine[], b: Bundle, d: number) => list
+    .map(r => { const c = b.items.find(x => x.equipmentId === r.id); return c ? { ...r, quantity: r.quantity + d * c.quantity } : r })
+    .filter(r => r.quantity > 0)
+  const changeSet = (b: Bundle, d: number) => setRows(prev => withSet(prev, b, d))
+  // 某個設備改成 q 件之後的品項（0＝拿掉、還沒有的＝新增）
+  const withQty = (id: string, q: number): ModifyLine[] =>
+    q <= 0 ? rows.filter(r => r.id !== id)
+      : rows.some(r => r.id === id) ? rows.map(r => (r.id === id ? { ...r, quantity: q } : r))
+      : [...rows, { id, name: equipmentData[id]?.name ?? '', deposit: equipmentData[id]?.deposit ?? 0, quantity: q, held: 0 }]
+  // 件數上下限直接鎖在按鈕上（2026-12-04 Bernard：不能加本身就是提示，不用等超過才跳字）：
+  // 小量改了之後會超過 9 件的 ＋、新增選項停用；大量會低於 10 件的 − 停用。看「改了之後」的件數——補上最後一個零件湊成一組時件數反而變少
+  // 本來就不合規定的舊單（例：超過 9 件）照樣能往合規的方向改，不會被鎖死
+  const fits = (next: ModifyLine[]) => {
+    const u = calcBundles(next, bundles).units
+    return isMass ? u >= MASS_MIN || u > calc.units : u <= LITTLE_MAX || u < calc.units
+  }
   const total = calc.units
+  const sameDays = (a?: string[] | null, b?: string[] | null) => (a ?? []).join() === (b ?? []).join()
   const changed =
-    rows.length !== lines.length || rows.some(r => r.quantity !== original(r.id))
+    rows.length !== lines.length || rows.some(r => r.quantity !== original(r.id) || !sameDays(r.days, lines.find(l => l.id === r.id)?.days))
   const limitError = !isMass && total > LITTLE_MAX
     ? t(`Light orders allow up to ${LITTLE_MAX} items`, `小量訂單最多 ${LITTLE_MAX} 件`)
     : isMass && total < MASS_MIN ? t(`Mass orders need at least ${MASS_MIN} items`, `大量訂單需滿 ${MASS_MIN} 件`) : null
@@ -88,19 +202,33 @@ const ModifyOrderDialog: React.FC<Props> = ({
     if (!canSave) return
     setBusy(true)
     setError(null)
-    const err = await onConfirm(rows.map(r => ({ item_id: r.id, quantity: r.quantity })))
+    const err = await onConfirm(rows.map(r => ({ item_id: r.id, quantity: r.quantity, ...(r.days ? { days: r.days } : {}) })))
     setBusy(false)
     if (err) setError(err)
   }
-  useEnterConfirm(true, () => void handleSave(), canSave)
+  useEnterConfirm(!shiftFor, () => void handleSave(), canSave)
 
   // 新增選單：上架中、本單還沒有的設備，依固定分類分組。
-  // ponytail: 分時段的設備（雷切機）不列——要選哪幾天的哪一班，這裡沒有選時段的視窗；要加就取消重借，常用到再做
+  // 分時段的設備（雷切機）午班＋晚班併成一個選項，選了開選時段的視窗（本單已經有就在那一列改時段，這裡不列）
   const addable = Object.values(equipmentData).filter(e => !rows.some(r => r.id === e.id) && !SHIFT_RE.test(e.name))
+  const addableShifts = Object.values(shiftPairs).filter(p => !rows.some(r => r.id === p.noon || r.id === p.evening))
   const groups = [
     ...EQUIPMENT_CATEGORIES.map(c => c.zh),
-    ...new Set(addable.map(e => e.category).filter(c => !EQUIPMENT_CATEGORIES.some(k => k.zh === c)))
+    ...new Set([...addable.map(e => e.category), ...addableShifts.map(p => equipmentData[p.noon].category)].filter(c => !EQUIPMENT_CATEGORIES.some(k => k.zh === c)))
   ]
+
+  // 新增選單的選項：借完的、加了會超過件數上限的停用；雷切機那一個一格都借不到才停用
+  const addOptions = groups.flatMap(g => [
+    ...addableShifts.filter(p => equipmentData[p.noon].category === g).map(p => {
+      const open = orderDays.some(d => (['noon', 'evening'] as const).some(s => slotState(s === 'noon' ? p.noon : p.evening, s, d) === 'free'))
+      return { value: `shift:${p.noon}`, label: shiftBaseName(itemName(p.noon, equipmentData[p.noon].name)), meta: t('Pick slots', '選時段'), disabled: !open || !fits(withQty(p.noon, 1)), group: g }
+    }),
+    // 可借數量放右邊那一欄、清單頂端寫「可借」（2026-12-04 Bernard：原本寫在名稱後面的括號裡）
+    ...addable.filter(e => e.category === g).map(e => {
+      const n = available(e.id)
+      return { value: e.id, label: itemName(e.id, e.name), meta: n, disabled: n <= 0 || !fits(withQty(e.id, 1)), group: g }
+    })
+  ])
 
   // − ＋ 純文字鈕（無外框，同型錄數量調整）；點擊區保留 28px
   const stepBtn = `relative w-7 h-7 flex items-center justify-center text-sm font-english text-white after:absolute after:-inset-2 ${BTN}` // ::after 撐到 44px 可點範圍
@@ -156,9 +284,59 @@ const ModifyOrderDialog: React.FC<Props> = ({
               <span className="text-center">{t('Available', '可借')}</span>
               <span className="text-center">{t('Quantity', '數量')}</span>
             </div>
-            {rows.map(r => {
-              const max = available(r.id)
-              const canDec = r.quantity > minQty(r) // 減到 0＝移除（取件後已點交的不可）
+            {calc.sets.map(({ bundle: b, count }) => {
+              // 雷切機兩班都借＝內建的一組：名稱下面寫哪一班借哪幾天，右邊是改時段／拿掉（沒有組數可加減）
+              const sp = b.items.every(c => isShift(c.equipmentId)) ? pairOf(b.items[0].equipmentId) : undefined
+              if (sp) return shiftRow(b.id, shiftBaseName(itemName(sp.noon, rowOf(sp.noon)?.name ?? '')), sp)
+              // 可借＝這張單最多能有幾組（扣掉零件當單件用掉的）；取件後已點交的零件不能少
+              const maxSets = Math.min(...b.items.map(c => Math.floor((available(c.equipmentId) - looseQty(c.equipmentId)) / c.quantity)))
+              const canDec = b.items.every(c => { const r = rowOf(c.equipmentId); return !r || r.quantity - c.quantity >= minQty(r) }) && fits(withSet(rows, b, -1))
+              const canInc = b.items.every(c => rowQty(c.equipmentId) + c.quantity <= available(c.equipmentId)) && fits(withSet(rows, b, 1))
+              const pending = picked && b.items.some(c => { const r = rowOf(c.equipmentId); return r && r.quantity > r.held })
+              return (
+                // 組合那一列靠上對齊：名稱那一行、可借、− ＋ 都是 28px 高（＝− ＋ 鈕），收著時看起來同其他列；
+                // 展開零件時列變高，名稱和右邊的數字都不動，零件只在名稱下面長出來（2026-12-04 Bernard：原本 items-center，展開時名稱會往下跑）
+                <div key={b.id} className={`${cols} !items-start py-3 border-b border-gray-mid`}>
+                  <div className="text-xs text-white">
+                    <div className="min-h-7 flex flex-wrap items-center gap-2">
+                      {/* 名稱＋組合標籤＋chevron 整個是開關。標籤高度＝這行字（20px）、字小一級，不用全站 28px 的 CHIP（2026-12-04 Bernard） */}
+                      <button
+                        type="button"
+                        onClick={() => toggleSet(b.id)}
+                        aria-expanded={openSets.has(b.id)}
+                        className={`flex items-center gap-2 text-left ${BTN}`}
+                      >
+                        {itemName(b.id, b.name)}
+                        <span className="inline-flex items-center h-5 px-2 rounded-lg bg-white text-black text-2xs leading-none whitespace-nowrap">{t('Set', '組合')}</span>
+                        <span className={`material-symbols-outlined transition-transform duration-300 ${openSets.has(b.id) ? 'rotate-180' : ''}`} style={{ fontSize: '20px' }} aria-hidden="true">expand_more</span>
+                      </button>
+                      {pending && <span className="text-yellow">{t('Includes items to pick up', '含待點交')}</span>}
+                    </div>
+                    <Collapse open={openSets.has(b.id)}>
+                      <ul className="pt-2 space-y-1 text-2xs text-gray-light">
+                        {b.items.map(c => (
+                          <li key={c.equipmentId}>
+                            {itemName(c.equipmentId, rowOf(c.equipmentId)?.name ?? '')} <span className="font-english">×{c.quantity}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </Collapse>
+                  </div>
+                  <span className="h-7 flex items-center justify-center text-xs text-gray-light font-english">{maxSets}</span>
+                  <div className="flex items-center justify-center">
+                    <button className={stepBtn} disabled={!canDec} onClick={() => changeSet(b, -1)} aria-label={t('Decrease', '減少')}>−</button>
+                    <span className="w-8 text-center text-xs text-white font-english">{count}</span>
+                    <button className={stepBtn} disabled={!canInc} onClick={() => changeSet(b, 1)} aria-label={t('Increase', '增加')}>+</button>
+                  </div>
+                </div>
+              )
+            })}
+            {rows.filter(r => looseQty(r.id) > 0).map(r => {
+              // 雷切機只借一班：名稱照留（午班）／（晚班）
+              const sp = isShift(r.id) ? pairOf(r.id) : undefined
+              if (sp) return shiftRow(r.id, itemName(r.id, r.name), sp)
+              const max = available(r.id) - (r.quantity - looseQty(r.id)) // 扣掉組合用掉的
+              const canDec = r.quantity > minQty(r) && fits(withQty(r.id, r.quantity - 1)) // 減到 0＝移除（取件後已點交的不可）
               return (
                 <div key={r.id} className={`${cols} py-3 border-b border-gray-mid`}>
                   <span className="text-xs text-white">
@@ -178,10 +356,10 @@ const ModifyOrderDialog: React.FC<Props> = ({
                       onClick={() => setQty(r.id, r.quantity - 1)}
                       aria-label={t('Decrease', '減少')}
                     >−</button>
-                    <span className="w-8 text-center text-xs text-white font-english">{r.quantity}</span>
+                    <span className="w-8 text-center text-xs text-white font-english">{looseQty(r.id)}</span>
                     <button
                       className={stepBtn}
-                      disabled={r.quantity >= max}
+                      disabled={looseQty(r.id) >= max || !fits(withQty(r.id, r.quantity + 1))}
                       onClick={() => setQty(r.id, r.quantity + 1)}
                       aria-label={t('Increase', '增加')}
                     >+</button>
@@ -192,31 +370,25 @@ const ModifyOrderDialog: React.FC<Props> = ({
           </div>
 
           {/* 新增設備：共用 Select（分組＋搜尋，同後台組合「加入設備」）；value 固定空字串，選了就加進品項、選單回到提示 */}
+          {/* 一個都加不了（小量滿 9 件、或都借完了）時整個停用、打不開（2026-12-04 Bernard：打開了也加不了，不如不開） */}
           <Select
             value=""
             placeholder={`＋ ${t('Add equipment', '新增設備')}`}
             searchable
             searchPlaceholder={t('Search', '搜尋')}
+            columns={[t('Equipment', '設備'), t('Available', '可借')]}
             emptyText={t('No matching items', '找不到符合的項目')}
-            options={groups.flatMap(g =>
-              addable.filter(e => e.category === g).map(e => {
-                const n = available(e.id)
-                return { value: e.id, label: `${itemName(e.id, e.name)}（${t('available', '可借')} ${n}）`, disabled: n <= 0, group: g }
-              })
-            )}
-            onChange={addItem}
+            options={addOptions}
+            disabled={!addOptions.some(o => !o.disabled)}
+            onChange={v => (v.startsWith('shift:') ? setShiftFor(v.slice(6)) : addItem(v))}
             className="mt-4 w-full"
           />
 
           {/* 小計 */}
           <div className="mt-6 text-xs flex justify-between">
             <span className={limitError ? 'text-error' : 'text-white'}>
+              {/* 組合在上面已經是一列、一組算 1 件，這裡不再另外說明 */}
               {t('Total ', '共 ')}<span className="font-english">{total}</span>{t(' items', ' 件')}
-              {calc.sets.length > 0 && <>
-                {t(' (incl. ', '（含 ')}
-                {calc.sets.map((s, i) => <React.Fragment key={s.bundle.id}>{i > 0 && t(', ', '、')}{itemName(s.bundle.id, s.bundle.name)} <span className="font-english">×{s.count}</span></React.Fragment>)}
-                {t('; a set counts as 1)', '，整組算 1 件）')}
-              </>}
               {limitError && t(` (${limitError})`, `（${limitError}）`)}
             </span>
             <span className="text-gray-light">
@@ -249,6 +421,28 @@ const ModifyOrderDialog: React.FC<Props> = ({
             </button>
           </div>
         </div>
+
+        {/* 選時段的視窗（同設備頁）。放在框裡面：點它的時候事件不會冒到外層背景（那裡點了＝關掉修改訂單） */}
+        {shiftFor && shiftPairs[shiftFor] && (() => {
+          const p = shiftPairs[shiftFor]
+          const name = shiftBaseName(itemName(p.noon, equipmentData[p.noon]?.name ?? ''))
+          const deposit = bundles.find(b => b.items.length === 2 && b.items.every(c => c.equipmentId === p.noon || c.equipmentId === p.evening))?.deposit
+            ?? Math.max(equipmentData[p.noon]?.deposit ?? 0, equipmentData[p.evening]?.deposit ?? 0)
+          return (
+            <ShiftDialog
+              title={`${name}：選擇時段`}
+              titleEn={`${name}: choose your slots`}
+              days={orderDays}
+              stateOf={(s, d) => slotState(s === 'noon' ? p.noon : p.evening, s, d)}
+              initial={{ noon: rows.find(r => r.id === p.noon)?.days ?? [], evening: rows.find(r => r.id === p.evening)?.days ?? [] }}
+              deposit={deposit}
+              confirmText="OK"
+              confirmTextZh="確定"
+              onConfirm={confirmShift}
+              onCancel={() => setShiftFor(null)}
+            />
+          )
+        })()}
       </div>
     </div>,
     document.body

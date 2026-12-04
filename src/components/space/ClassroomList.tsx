@@ -86,7 +86,7 @@ const ClassroomList: React.FC<ClassroomListProps> = ({ classrooms, onAdd, occupi
             {t('On Hold', '待繳押金')}
           </div>
           <div className="relative group flex">
-            <span className="material-symbols-outlined text-gray-light cursor-help" style={{ fontSize: '20px' }}>
+            <span className="material-symbols-outlined text-gray-light cursor-default" style={{ fontSize: '20px' }}>
               info
             </span>
             {/* Tooltip */}

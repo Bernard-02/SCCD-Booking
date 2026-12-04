@@ -2,7 +2,7 @@
  * 時間選擇欄組件
  * Fixed 在 main 內部底部的日期選擇器
  * 支援設備和空間各自獨立的日期選擇
- * 桌機（lg 以上）：一列（類型、起訖日、重置、已選日期），點起租日往上展開雙月日曆，選完歸還日自動收。
+ * 桌機（lg 以上）：一列（類型、起訖日、重置〔icon＋字〕、已選日期），點起租日往上展開雙月日曆，選完歸還日自動收。
  * lg 以下（2026-11-19 改版）：收著只有一列（起訖日＋類型 chip＋編輯鈕）；按下去展開選類型、已選日期、起訖日，OK 收起；
  * 再點起訖日才開整頁日曆（三個月往下捲、右上重置），日曆裡選的是暫存，按確定才寫入。類型與已選日期是點了就套用，OK 只是收起。
  * 購物車裡已有這一類的單（還沒送出）時，日期就是那張單的（2026-11-20）：顯示它的日期與類型、不能另選，過期的也照樣顯示（黃字＋已過期）；
@@ -570,9 +570,10 @@ const DatePickerBar: React.FC<DatePickerBarProps> = ({ type }) => {
   // 已選日期的彈出視窗：桌機在按鈕上方；lg 以下掛在日期列最外層（展開的那塊有 overflow-hidden 會裁掉），整列的上方靠右
   const existingPopup = showExistingDates && existingCartDates.length > 0 && (
     <div className="existing-dates-popup absolute bottom-full right-0 mb-8 max-lg:right-[var(--gutter)] max-lg:mb-2 bg-gray-darker border-[1.5px] border-gray-mid rounded-2xl min-w-[min(360px,calc(100vw-3rem))] max-h-[400px] overflow-y-auto z-[100]">
-      {/* 標題 */}
-      <div className="px-4 py-3 border-b border-gray-mid">
+      {/* 標題＋右邊 X 關閉（24px 的鈕，跟下面選中的勾圈同寬、同一條右緣） */}
+      <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-gray-mid">
         <span className="text-sm text-white">{t('Existing Cart Dates', '購物車已選日期')}</span>
+        <CloseButton onClick={() => setShowExistingDates(false)} label={t('Close', '關閉')} />
       </div>
 
       {/* 日期列表 - 以分隔線方式呈現 */}
@@ -601,10 +602,12 @@ const DatePickerBar: React.FC<DatePickerBarProps> = ({ type }) => {
                 }
               }}
               disabled={dateGroup.isDisabled}
-              className={`existing-date-item text-left py-3 px-4 ${
+              aria-current={isCurrentSelection || undefined}
+              className={`existing-date-item flex items-center gap-3 text-left py-3 px-4 ${
                 index !== 0 ? 'border-t border-gray-mid' : ''
               } ${isCurrentSelection ? 'bg-white cursor-pointer' : BTN}`}
             >
+              <div className="flex-1 min-w-0">
               {/* 日期範圍 + 數量 */}
               <div className={`text-xs font-english mb-1 ${
                 isCurrentSelection ? 'text-black' : dateGroup.isDisabled ? 'text-gray-mid' : 'text-white'
@@ -626,6 +629,9 @@ const DatePickerBar: React.FC<DatePickerBarProps> = ({ type }) => {
                   </span>
                 )}
               </div>
+              </div>
+              {/* 目前選中的那組日期：右邊打勾，圈＋勾同清單選取訂單的圈（2026-12-03 Bernard），白底上用黑色 */}
+              {isCurrentSelection && <span className="material-symbols-outlined text-black" style={{ fontSize: '24px' }} aria-hidden="true">check_circle</span>}
             </button>
           )
         })}
@@ -743,7 +749,7 @@ const DatePickerBar: React.FC<DatePickerBarProps> = ({ type }) => {
               disabled={!draft.start}
               className={`${BTN_TOOL} ${BTN_INVERT}`}
             >
-              <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>restart_alt</span>
+              <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>refresh</span>
               {t('Reset', '重置')}
             </button>
             <button
@@ -838,15 +844,14 @@ const DatePickerBar: React.FC<DatePickerBarProps> = ({ type }) => {
 
           {/* 右邊群組：操作按鈕 - Reset + Exist Cart */}
           <div className="flex items-center gap-2 flex-shrink-0 relative ml-auto">
-            {/* 重置：36px 灰底 icon 鈕（同工具鈕 BTN_TOOL 的灰底） */}
+            {/* 重置：icon＋文字，樣子同旁邊的「已選日期」（2026-12-04 Bernard：原本只有 icon，看不出是清掉日期） */}
             <button
               disabled={!isResetEnabled}
               onClick={handleReset}
-              aria-label={t('Reset', '重置')}
-              title={t('Reset', '重置')}
-              className={`w-9 h-9 flex items-center justify-center rounded-lg bg-gray-dark text-white ${BTN_INVERT}`}
+              className={`flex items-center gap-2 pl-3 pr-4 py-2 rounded-lg text-sm whitespace-nowrap bg-gray-dark text-white ${BTN_INVERT}`}
             >
-              <span className="material-symbols-outlined">restart_alt</span>
+              <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>refresh</span>
+              {t('Reset', '重置')}
             </button>
 
             {existingBtn}

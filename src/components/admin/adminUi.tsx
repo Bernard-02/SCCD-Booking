@@ -148,26 +148,28 @@ export const NumberInput: React.FC<{
   )
 }
 
-/** 搜尋框（灰底、左 search icon、Esc 清空）；清除鈕樣式在 index.css */
+/** 搜尋框（灰底、左 search icon、Esc 清空）；清除鈕樣式在 index.css。
+ *  hover／focus＝白底黑字（2026-12-03 Bernard，同灰底鈕的 BTN_INVERT：hover 就是它打字時的樣子）；白底上 icon 黑、佔位字 gray-mid、清除鈕 hover 黑、
+ *  反白改黑底白字（全站的反白是白底黑字，白底上選了看不出來） */
 export const SearchBox: React.FC<{ value: string; onChange: (v: string) => void; placeholder?: string; className?: string }> = ({
   value, onChange, placeholder = '搜尋', className = ''
 }) => (
-  <label className={`relative max-md:w-full ${className}`}>
-    <span
-      className="material-symbols-outlined absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none text-gray-light"
-      style={{ fontSize: '20px' }}
-      aria-hidden="true"
-    >search</span>
+  <label className={`group relative max-md:w-full ${className}`}>
+    <span className={SEARCH_ICON} style={{ fontSize: '20px' }} aria-hidden="true">search</span>
     <input
       type="search"
       value={value}
       onChange={e => onChange(e.target.value)}
       onKeyDown={e => { if (e.key === 'Escape') onChange('') }}
       placeholder={placeholder}
-      className="h-9 w-full pl-9 pr-3 rounded-lg bg-gray-dark focus:bg-gray-mid text-xs text-white placeholder:text-gray-light outline-none font-chinese"
+      className={`${SEARCH_INPUT} rounded-lg`}
     />
   </label>
 )
+/** 搜尋框的樣子（SearchBox 與 Select 的 searchable 共用，2026-12-04 統一）：灰底，hover／focus＝白底黑字、icon 黑、佔位字 gray-mid、反白黑底白字。
+ *  label 要加 group（icon 跟著輸入框變色）；圓角各自給（下拉清單裡的是圓框裡的圓框 rounded-xl） */
+const SEARCH_ICON = 'material-symbols-outlined absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none text-gray-light group-hover:text-black group-focus-within:text-black'
+const SEARCH_INPUT = 'h-9 w-full pl-9 pr-3 bg-gray-dark text-xs text-white placeholder:text-gray-light hover:bg-white hover:text-black hover:placeholder:text-gray-mid focus:bg-white focus:text-black focus:placeholder:text-gray-mid selection:bg-black selection:text-white [&::-webkit-search-cancel-button:hover]:bg-black outline-none font-chinese'
 
 /** 計數分頁（搜尋列上方）：選中＝白底黑字粗體、徽章黑字淡底；其餘灰底白字、徽章淡白底 */
 export function CountTabs<K extends string>({ tabs, value, counts, onChange }: {
@@ -365,13 +367,16 @@ export const Field: React.FC<{ zh: string; required?: boolean; children: React.R
  * searchable＝清單第一列是搜尋框（選項多的時候，如組合的「加入設備」）：展開即聚焦、打字過濾 label／group、
  * 第一個符合的自動選到（Enter 即選）；↑↓／Enter／Esc 在搜尋框裡照常，空白鍵留給輸入。
  */
-export interface SelectOption<V> { value: V; label: React.ReactNode; disabled?: boolean; group?: string }
+/** meta＝選項右邊的灰字欄（例：可借數量），配 Select 的 columns 在清單頂端寫欄位名稱（2026-12-04 Bernard：比寫在名稱後面的括號好讀） */
+export interface SelectOption<V> { value: V; label: React.ReactNode; disabled?: boolean; group?: string; meta?: React.ReactNode }
 
 export function Select<V extends string | number>({
-  value, options, onChange, placeholder = '請選擇', disabled, icon, filled, more, searchable,
+  value, options, onChange, placeholder = '請選擇', disabled, icon, filled, more, searchable, columns,
   searchPlaceholder = '搜尋', emptyText = '找不到符合的項目', className = '', size = 'sm', 'aria-label': ariaLabel
 }: {
   value: V
+  /** 清單頂端的欄位名稱 [左＝選項, 右＝meta 那一欄]，跟搜尋框一起釘在上面 */
+  columns?: [React.ReactNode, React.ReactNode]
   /** xs＝卡片列裡的小下拉（後台訂單頁）：高 28、12px 字；預設 sm＝高 36、14px 字（同輸入框） */
   size?: 'xs' | 'sm'
   /** 顯示在選中文字左邊的 Material icon（工具列篩選用，如 category） */
@@ -407,13 +412,15 @@ export function Select<V extends string | number>({
   const openMenu = () => {
     const r = btnRef.current!.getBoundingClientRect()
     const groups = new Set(options.map(o => o.group).filter(Boolean)).size
-    const menuH = Math.min(options.length * 36 + groups * 28 + 10 + (searchable ? 40 : 0), 320) // 320＝max-h-80
+    const menuH = Math.min(options.length * 36 + groups * 28 + 10 + (searchable ? 40 : 0) + (columns ? 28 : 0), 320) // 320＝max-h-80
     const below = window.innerHeight - r.bottom
     // 工具列的下拉在頁面右側，清單對齊按鈕右緣，選項比按鈕寬也不會超出內容區；表單的對齊左緣
+    // 表單的清單跟按鈕一樣寬，名稱太長就換行（2026-12-04 Bernard）；工具列、表格裡的小下拉（xs）按鈕窄，清單可以比按鈕寬
+    const w = filled || size === 'xs' ? { minWidth: r.width } : { width: r.width }
     const x = filled ? { right: document.documentElement.clientWidth - r.right } : { left: r.left }
     setPos(below < menuH + 8 && r.top > below
-      ? { ...x, bottom: window.innerHeight - r.top + 4, minWidth: r.width }
-      : { ...x, top: r.bottom + 4, minWidth: r.width })
+      ? { ...x, bottom: window.innerHeight - r.top + 4, ...w }
+      : { ...x, top: r.bottom + 4, ...w })
     setQuery('')
     setActive(options.findIndex(o => o.value === value && !o.disabled))
     setOpen(true)
@@ -522,18 +529,20 @@ export function Select<V extends string | number>({
           role="listbox"
           style={pos}
           // 外框 16px（下拉選單＝彈窗那級，2026-12-01）；裡面的選項與搜尋框 12px＝外框 16px − 內距 4px（圓框裡的圓框，CLAUDE.md 圓角規則）
-          className={`fixed z-[10000] max-h-80 overflow-y-auto p-1 ${searchable ? 'pt-0' : ''} bg-gray-darker border border-gray-mid rounded-2xl text-xs`}
+          className={`fixed z-[10000] max-h-80 overflow-y-auto p-1 ${searchable || columns ? 'pt-0' : ''} bg-gray-darker border border-gray-mid rounded-2xl text-xs`}
         >
+          {/* 欄位名稱：同搜尋框釘在上面（有搜尋框就接在它下面）；右邊那欄與選項的 meta 同寬 64、置中（2026-12-04 Bernard：數字對中間，不靠右；右緣扣掉打勾 16＋間距 8） */}
+          {columns && !searchable && (
+            <li role="presentation" className="sticky top-0 z-10 bg-gray-darker flex justify-between gap-6 pl-3 pr-8 py-2 text-2xs text-gray-mid">
+              <span>{columns[0]}</span><span className="w-16 text-center">{columns[1]}</span>
+            </li>
+          )}
           {searchable && (
             // sticky：清單捲動時搜尋框留在頂端。清單的上內距改由這列的 pt-1 補（清單 pt-0），列才從 0 開始、
-            // 底色蓋得住捲過去的選項（sticky 用負邊距會留縫）；pb-1 與下方選項隔開。外觀同 SearchBox；空白鍵不交給 onKeyDown（那會當成選取）
+            // 底色蓋得住捲過去的選項（sticky 用負邊距會留縫）；pb-1 與下方選項隔開（有欄位名稱時名稱列再補 pb-1：名稱上下都離 8px，2026-12-04 Bernard）。外觀同 SearchBox；空白鍵不交給 onKeyDown（那會當成選取）
             <li role="presentation" className="sticky top-0 z-10 bg-gray-darker pt-1 pb-1">
-              <label className="relative block">
-                <span
-                  className="material-symbols-outlined absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none text-gray-light"
-                  style={{ fontSize: '20px' }}
-                  aria-hidden="true"
-                >search</span>
+              <label className="group relative block">
+                <span className={SEARCH_ICON} style={{ fontSize: '20px' }} aria-hidden="true">search</span>
                 <input
                   type="search"
                   value={query}
@@ -543,9 +552,14 @@ export function Select<V extends string | number>({
                   placeholder={searchPlaceholder}
                   aria-controls={listId}
                   aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
-                  className="h-9 w-full pl-9 pr-3 rounded-xl bg-gray-dark focus:bg-gray-mid text-xs text-white placeholder:text-gray-light outline-none font-chinese"
+                  className={`${SEARCH_INPUT} rounded-xl`}
                 />
               </label>
+              {columns && (
+                <div className="flex justify-between gap-6 pl-3 pr-8 pt-2 pb-1 text-2xs text-gray-mid">
+                  <span>{columns[0]}</span><span className="w-16 text-center">{columns[1]}</span>
+                </div>
+              )}
             </li>
           )}
           {searchable && shown.length === 0 && (
@@ -569,12 +583,15 @@ export function Select<V extends string | number>({
                   o.disabled ? 'text-white opacity-20 cursor-not-allowed' : 'text-white cursor-pointer'
                 } ${i === active ? 'bg-white/10' : ''}`}
               >
-                <span>{o.label}</span>
-                <span
-                  className={`material-symbols-outlined ${o.value === value ? '' : 'invisible'}`}
-                  style={{ fontSize: '16px' }}
-                  aria-hidden="true"
-                >check</span>
+                <span className="whitespace-normal">{o.label}</span>
+                <span className="shrink-0 flex items-center gap-2">
+                  {o.meta != null && <span className="w-16 text-center text-gray-light font-english">{o.meta}</span>}
+                  <span
+                    className={`material-symbols-outlined ${o.value === value ? '' : 'invisible'}`}
+                    style={{ fontSize: '16px' }}
+                    aria-hidden="true"
+                  >check</span>
+                </span>
               </li>
             </React.Fragment>
           ))}

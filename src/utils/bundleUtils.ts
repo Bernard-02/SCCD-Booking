@@ -30,6 +30,8 @@ interface BundleCalc {
  * 押金取兩班裡較高的那個。SQL equipment_bundle_calc 的分時段那段同規則，改一邊要改另一邊。
  */
 export const SHIFT_RE = /\s*[（(](午班|晚班)[）)]\s*$/
+/** 併成一列／一張卡片時的名稱：去掉結尾的（午班）／（晚班），英文名稱的 (Noon)／(Evening) 也去掉 */
+export const shiftBaseName = (name: string) => name.replace(/\s*[（(]\s*(午班|晚班|noon|evening)[^）)]*[）)]\s*$/i, '')
 export const shiftPairBundles = (equipment: { id: string; name: string; deposit: number }[]): Bundle[] => {
   const byBase: Record<string, { noon?: typeof equipment[number]; evening?: typeof equipment[number] }> = {}
   for (const e of equipment) {

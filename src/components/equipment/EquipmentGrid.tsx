@@ -10,7 +10,7 @@ import ImageLightbox from '../common/ImageLightbox'
 import React, { useState, useEffect, useMemo, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { cartGroupKey, EQUIPMENT_CATEGORIES, type CartItem, type Equipment } from '../../types/equipment'
-import { calcBundles, SHIFT_RE, type Bundle } from '../../utils/bundleUtils'
+import { calcBundles, SHIFT_RE, shiftBaseName, type Bundle } from '../../utils/bundleUtils'
 import ConfirmDialog from '../common/ConfirmDialog'
 import { useBookmarkStore } from '../../stores/bookmarkStore'
 import { useCart, loginPath, takePendingSelection } from '../../hooks/useCart'
@@ -27,16 +27,16 @@ import ShiftDialog, { type Shift, type SlotState } from './ShiftDialog'
 import Toast from '../common/Toast'
 import { useT } from '../../stores/langStore'
 
-// 分時段設備的名稱結尾：「雷切機（午班）」「雷切機（晚班）」＝bundleUtils.SHIFT_RE（英文名稱同樣去掉結尾的 (Noon)／(Evening) 當卡片名稱）
-const shiftBaseName = (name: string) => name.replace(/\s*[（(]\s*(午班|晚班|noon|evening)[^）)]*[）)]\s*$/i, '')
+// 分時段設備的名稱結尾：「雷切機（午班）」「雷切機（晚班）」＝bundleUtils.SHIFT_RE（卡片名稱用 bundleUtils.shiftBaseName 去掉結尾，英文的 (Noon)／(Evening) 也去掉）
 
 interface EquipmentGridProps {
   selectedCategory: string
   statusFilters: Set<'available' | 'unavailable' | 'partial'>
   search?: string // 搜尋名稱（中、英文都比對）
+  bundleMode?: boolean // true＝只列組合、false＝只列單個設備（設備頁左欄的開關，2026-12-03 Bernard）
 }
 
-const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusFilters, search = '' }) => {
+const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusFilters, search = '', bundleMode = false }) => {
   const t = useT()
   const itemName = useItemName()
   const [equipment, setEquipment] = useState<Equipment[]>([])
@@ -313,6 +313,12 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
   // 組合那一列（bundleRows，宣告在上面篩選邏輯之前）數量＝要再加幾組，系統自動配好零件
   // 單個加入組合內的設備、加入後還湊不成組時，彈窗問要不要整組借
   const [bundleOffer, setBundleOffer] = useState<{ item: Equipment; quantity: number; bundle: Bundle; sets: number; maxSets: number } | null>(null)
+  // 組合模式表格「內容」那一欄的 ⓘ：點了看一組有哪些零件（2026-12-04 Bernard：原本列在名稱下面）
+  const [partsBundle, setPartsBundle] = useState<Bundle | null>(null)
+  // 表格欄寬：組合模式在名稱後面多一欄「內容」，40px 同收藏欄（再寬名稱欄在 1280 的桌機會被擠到斷行）
+  const tableCols = bundleMode
+    ? 'grid-cols-[6px_40px_80px_1fr_40px_80px_80px_90px_100px_120px_60px]'
+    : 'grid-cols-[6px_40px_80px_1fr_80px_80px_90px_100px_120px_60px]'
 
   // 本張設備單（同時段）的購物車品項
   const groupItems = (): CartItem[] => {
@@ -662,10 +668,10 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
 
   // 篩選：render 時直接算。不要改回 useEffect＋setState——換分類時會先畫出上一個分類的清單、下一格才換（手機上看得到閃一下）
   // 晚班那個設備併進午班的卡片，不另外列；收藏＝所有已收藏的（不管是否借出）；
-  // 搜尋：名稱有這段字就算（中文名與目前語言顯示的名稱都比對，不分大小寫）
+  // 搜尋：名稱有這段字就算（中文名與目前語言顯示的名稱都比對，不分大小寫）；組合、單個分開列（bundleMode）
   const merged = new Set(Object.values(shiftGroups).map(g => g.evening.id))
   const q = search.trim().toLowerCase()
-  const filteredEquipment = [...bundleRows, ...equipment].filter(item =>
+  const filteredEquipment = (bundleMode ? bundleRows : equipment).filter(item =>
     !merged.has(item.id) &&
     (selectedCategory === '全部' || (selectedCategory === '收藏' ? bookmarkedIds.has(item.id) : item.category === selectedCategory)) &&
     (statusFilters.size === 0 || statusFilters.size >= 3 || statusFilters.has(getEquipmentStatus(item.id))) &&
@@ -719,6 +725,28 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
           />
         )
       })()}
+      {/* 一組有哪些零件：純資訊視窗（只有 X），一列＝圖片、名稱、一組幾個 */}
+      <ConfirmDialog
+        isOpen={!!partsBundle}
+        closeOnly
+        title={partsBundle ? itemName(partsBundle.id, partsBundle.name) : ''}
+        onCancel={() => setPartsBundle(null)}
+      >
+        {partsBundle && (
+          <ul className="space-y-3">
+            {partsBundle.items.map(c => {
+              const part = equipmentData[c.equipmentId]
+              return (
+                <li key={c.equipmentId} className="flex items-center gap-3 text-sm text-white">
+                  {part && <img src={part.mainImage} alt="" className="w-12 h-12 rounded-lg object-cover shrink-0" />}
+                  <span className="flex-1 min-w-0">{itemName(c.equipmentId, part?.name ?? '')}</span>
+                  <span className="font-english shrink-0">×{c.quantity}</span>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </ConfirmDialog>
       {bundleOffer && (() => {
         const { item, quantity, bundle, sets, maxSets } = bundleOffer
         const step = (d: number) => setBundleOffer({ ...bundleOffer, sets: Math.min(maxSets, Math.max(1, sets + d)) })
@@ -785,7 +813,6 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
                     <div className="mt-4 flex items-start gap-3">
                       <h2 className="flex-1 min-w-0 text-md text-white font-normal flex flex-wrap items-center gap-x-2 gap-y-1">
                         {title}
-                        {setBundle && <span className={`${CHIP} bg-white text-black`}>{t('Set', '組合')}</span>}
                       </h2>
                       <button
                         type="button"
@@ -851,7 +878,7 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
       {/* @container 不放在外層：container 會變成 fixed 的定位基準，全螢幕圖片要留在外面 */}
       <div className="@container flex-1 min-h-0 flex flex-col">
       {/* 表頭 - 固定不滾動；卡片模式每格自帶標籤，不顯示 */}
-      <div className="grid grid-cols-[6px_40px_80px_1fr_80px_80px_90px_100px_120px_60px] items-center gap-4 @[1040px]:gap-6 pb-3 border-b border-gray-mid flex-shrink-0 card:hidden">
+      <div className={`grid ${tableCols} items-center gap-4 @[1040px]:gap-6 pb-3 border-b border-gray-mid flex-shrink-0 card:hidden`}>
         {/* 狀態指示器列 - 空白表頭 */}
         <div></div>
 
@@ -861,6 +888,11 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
         </div>
         <div className="font-english text-xs text-gray-light"></div>
         <div className="font-english text-xs text-gray-light"></div>
+        {bundleMode && (
+          <div className="font-english text-xs text-gray-light text-center">
+            <div>{t('Contents', '內容')}</div>
+          </div>
+        )}
         <div className="font-english text-xs text-gray-light text-center">
           <div>{t('Total Qty', '總數量')}</div>
         </div>
@@ -872,7 +904,7 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
             <div>{t('On Hold', '待繳押金')}</div>
           </div>
           <div className="relative group flex">
-            <span className="material-symbols-outlined text-gray-light cursor-help" style={{ fontSize: '20px' }}>
+            <span className="material-symbols-outlined text-gray-light cursor-default" style={{ fontSize: '20px' }}>
               info
             </span>
             {/* Tooltip */}
@@ -884,7 +916,8 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
           </div>
         </div>
         <div className="font-english text-xs text-gray-light text-center">
-          <div>{t('Deposit', '押金/個')}</div>
+          {/* 組合模式列的都是組合：表頭寫「押金/組」，列裡就不用再標 /組（2026-12-04 Bernard） */}
+          <div>{bundleMode ? t('Deposit / set', '押金/組') : t('Deposit', '押金/個')}</div>
         </div>
         <div className="font-english text-xs text-gray-light text-center">
           <div>{t('Quantity', '數量')}</div>
@@ -906,7 +939,7 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
               return (
                 <div
                   key={item.id}
-                  className="relative grid grid-cols-[6px_40px_80px_1fr_80px_80px_90px_100px_120px_60px] gap-4 @[1040px]:gap-6 card:grid-cols-[6px_64px_1fr_44px] card:gap-x-3 card:gap-y-1.5 py-3 card:py-4 border-b border-gray-mid items-center"
+                  className={`relative grid ${tableCols} gap-4 @[1040px]:gap-6 card:grid-cols-[6px_64px_1fr_44px] card:gap-x-3 card:gap-y-1.5 py-3 card:py-4 border-b border-gray-mid items-center`}
                 >
                   {/* 狀態指示器 - 獨立的 grid 列 */}
                   <div className="h-full w-full card:row-span-2" style={{ backgroundColor: getStatusColor(status) }} />
@@ -938,18 +971,14 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
                     />
                   </div>
 
-                  {/* 設備名稱；組合那一列名稱後面標「組合」、下面列出一組有哪些零件。
+                  {/* 設備名稱（組合的零件在後面「內容」那一欄的 ⓘ 裡）。
                       卡片：名稱貼第一列底、數字貼第二列頂，兩行字比圖片矮時（沒有分類 chip）整塊對齊圖片的中間——
                       圖片跨兩列多出來的高度兩列平分，上下留白就一樣（2026-11-29）；卡片的名稱、chip、押金那一行之間各 6px（後者是外層的 gap-y），卡片之間上下各 16px（Bernard 2026-11-29） */}
                   <div className={`text-sm flex flex-col items-start gap-1 card:gap-1.5 card:col-start-3 card:row-start-1 card:self-end ${
                     !isAvailable ? 'text-gray-mid' : 'text-white'
                   }`}>
-                    {setBundle ? (
-                      <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                        {title}
-                        <span className={`${CHIP} ${isAvailable ? 'bg-white text-black' : 'bg-gray-dark'}`}>{t('Set', '組合')}</span>
-                      </span>
-                    ) : title}
+                    {/* 名稱後面不標「組合」：組合與單個分開列（設備頁左欄的開關），列出來的就都是組合（2026-12-03 Bernard） */}
+                    {title}
                     {/* 全部／收藏底下混了各種分類，在名稱下方標出分類（卡片原本在上方，2026-11-29 Bernard 改）；進到單一分類就不用。
                         純文字、沒有底色，同現況的存放地點（2026-12-01 Bernard，原本是灰底 chip） */}
                     {(selectedCategory === '全部' || selectedCategory === '收藏') && (() => {
@@ -960,17 +989,31 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
                         </span>
                       )
                     })()}
-                    {/* 分時段的設備：時段在按加入清單後的視窗裡選，這裡只提示有分午班／晚班；組合的零件卡片模式在明細面板裡 */}
-                    {group ? (
+                    {/* 分時段的設備：時段在按加入清單後的視窗裡選，這裡只提示有分午班／晚班。
+                        組合的零件不列在這裡：表格在「內容」那一欄點 ⓘ 看，卡片模式在明細面板裡 */}
+                    {group && (
                       <span className={`text-2xs ${isAvailable ? 'text-gray-light' : ''}`}>
                         {t('Pick noon / evening when adding', '加入清單時選午班／晚班')}
                       </span>
-                    ) : setBundle && (
-                      <span className={`text-2xs card:hidden ${isAvailable ? 'text-gray-light' : ''}`}>
-                        {setBundle.items.map(c => `${itemName(c.equipmentId, equipmentData[c.equipmentId].name)} ×${c.quantity}`).join(t(', ', '、'))}
-                      </span>
                     )}
                   </div>
+
+                  {/* 內容（只有組合模式的表格有這一欄）：ⓘ 點了開零件清單 */}
+                  {bundleMode && (
+                    <div className="flex justify-center card:hidden">
+                      {setBundle && (
+                        <button
+                          type="button"
+                          onClick={() => setPartsBundle(setBundle)}
+                          aria-label={t('What’s in this set', '這組有哪些設備')}
+                          title={t('What’s in this set', '這組有哪些設備')}
+                          className={`flex items-center justify-center text-white ${TAP} ${BTN}`}
+                        >
+                          <span className="material-symbols-outlined" style={{ fontSize: '24px' }}>info</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
 
                   {/* 數字欄：表格時 contents＝各佔一格；卡片時併一列，只留押金、總數量（可借、待繳在明細面板） */}
                   <div className="contents card:flex card:flex-wrap card:items-baseline card:gap-x-3 card:gap-y-1 card:col-start-3 card:row-start-2 card:self-start">
@@ -1002,7 +1045,8 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
                   }`}>
                     <div className="hidden card:block text-2xs text-gray-light">{t('Deposit', '押金')}</div>
                     <span className="font-english">NT$ {deposit}</span>
-                    {setBundle && <span className="text-2xs text-gray-light">/{t('set', '組')}</span>}
+                    {/* /組：表格的表頭已經寫了（押金/組），只有沒表頭的卡片標 */}
+                    {setBundle && <span className="hidden card:inline text-2xs text-gray-light">/{t('set', '組')}</span>}
                   </div>
                   </div>
 

@@ -63,6 +63,7 @@ const BookingDetailsDialog: React.FC<BookingDetailsDialogProps> = ({
   const [duties, setDuties] = useState<DutySlot[] | null>(null)
   const [closedDates, setClosedDates] = useState<ReadonlySet<string>>(new Set())
   const [asTeacher, setAsTeacher] = useState(false)
+  const [teacherTip, setTeacherTip] = useState(false) // 負責老師旁 ⓘ 的說明（觸控點一下開關）
   const [proof, setProof] = useState<{ path: string; name: string } | null>(null)
   const [uploading, setUploading] = useState(false)
   const [proofError, setProofError] = useState('')
@@ -211,8 +212,8 @@ const BookingDetailsDialog: React.FC<BookingDetailsDialogProps> = ({
               value={asTeacher ? 'teacher' : 'personal'}
               onChange={v => setAsTeacher(v === 'teacher')}
               options={[
-                { value: 'personal', label: t('Personal', '個人借') },
-                { value: 'teacher', label: t('Under a teacher’s name', '老師名義') }
+                { value: 'personal', label: t('Personal', '個人') },
+                { value: 'teacher', label: t('Teacher', '老師') }
               ]}
               className="w-full"
               aria-label={t('Book as', '借用名義')}
@@ -244,18 +245,39 @@ const BookingDetailsDialog: React.FC<BookingDetailsDialogProps> = ({
           {/* 老師：大量訂單的負責老師，或老師名義的老師名稱 */}
           {showTeacher && (
             <div>
-              <label className="block mb-2">
-                <span className="text-xs text-white">
-                  {asTeacher ? t('Teacher’s name', '老師名稱') : t('Teacher', '負責老師（若個人用就填個人）')}
-                </span>
-                <span className="text-error ml-1">*</span>
-              </label>
+              <div className="flex items-center mb-2">
+                <label className="text-xs text-white">
+                  {asTeacher ? t('Teacher’s name', '老師名稱') : t('Teacher in charge', '負責老師')}
+                  <span className="text-error ml-1">*</span>
+                </label>
+                {/* 個人名義的大量／團體單：負責老師只是記錄（學會核對單的「負責教師」），跟老師名義分清楚。
+                    說明收進 ⓘ（2026-12-04 Bernard：原本標籤寫「若個人用就填個人」像又問一次名義，改成灰字又太長）：
+                    滑鼠移上去出現；觸控點一下開關（同 DateEditDialog 右上角的 info）。框往下開、靠左對齊 icon */}
+                {!asTeacher && (
+                  <div className="relative group flex ml-2" onMouseLeave={() => setTeacherTip(false)}>
+                    <button
+                      type="button"
+                      onClick={() => setTeacherTip(v => !v)}
+                      aria-label={t('About this field', '這一格的說明')}
+                      aria-expanded={teacherTip}
+                      className="relative flex items-center justify-center w-5 h-5 text-white after:absolute after:-inset-3 cursor-default"
+                    >
+                      <span className="material-symbols-outlined" style={{ fontSize: '18px' }} aria-hidden="true">info</span>
+                    </button>
+                    <div role="tooltip" className={`absolute top-full left-0 mt-2 w-max max-w-[min(18rem,calc(100vw-7rem))] px-3 py-2 bg-gray-dark text-white text-xs rounded-xl pointer-events-none z-10 ${teacherTip ? '' : 'invisible group-hover:visible'}`}>
+                      {t('Whose course or project this is for; write “Personal” for your own work.', '為哪位老師的課或專案借的，自己創作填「個人」。')}
+                      {/* 小三角形，指著 icon */}
+                      <div className="absolute bottom-full left-1.5 border-4 border-transparent border-b-gray-dark" />
+                    </div>
+                  </div>
+                )}
+              </div>
               <input
                 type="text"
                 value={teacher}
                 onChange={(e) => setTeacher(e.target.value)}
                 className="w-full px-3 py-2 bg-gray-darker border border-gray-mid text-white text-xs focus:outline-none focus:border-white rounded-lg"
-                placeholder={asTeacher ? t('Please fill in the teacher’s name', '請填寫老師名稱') : t('Please fill in the teacher in charge', '請填寫負責老師')}
+                placeholder={asTeacher ? t('Please fill in the teacher’s name', '請填寫老師名稱') : t('e.g. Prof. Wang, or Personal', '例：王老師，或「個人」')}
               />
             </div>
           )}

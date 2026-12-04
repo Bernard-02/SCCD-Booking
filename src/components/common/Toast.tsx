@@ -1,6 +1,6 @@
 /**
  * Toast 通知組件
- * 樣式在 css/common.css 的 .toast（桌機 Header 下面、從右側滑入；手機底部分頁列上方、從下面浮上來）
+ * 樣式在 css/common.css 的 .toast（桌機 Header 下面、跟返回箭頭那一行置中、從右側滑入；手機底部分頁列上方、從下面浮上來）
  */
 
 import React, { useEffect, useState } from 'react'

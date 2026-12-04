@@ -380,7 +380,7 @@ export async function extendMyOrderPartial(
  */
 export async function modifyMyOrder(
   rentalNumber: string,
-  items: { item_id: string; quantity: number }[]
+  items: { item_id: string; quantity: number; days?: string[] }[] // days＝分時段的設備（雷切機）借的日子
 ): Promise<{ ok: boolean; message?: string }> {
   const { error } = await supabase.rpc('modify_my_order', {
     p_rental_number: rentalNumber,

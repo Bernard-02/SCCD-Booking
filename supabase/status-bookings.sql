@@ -35,15 +35,18 @@ as $$
   order by oi.item_id, o.start_date;
 $$;
 
--- 空間（編號區格子＋教室）：每一筆＝起訖、狀態、借用人（一格同時只有一個人借）
-create or replace function public.space_bookings(p_start date, p_end date)
-returns table(item_id text, start_date date, end_date date, status text, borrower text)
+-- 空間（編號區格子＋教室）：每一筆＝起訖、狀態、借用人（一格同時只有一個人借）、使用原因（2026-12-03 加，同借用人只給登入的人看）
+-- 回傳欄位變了，create or replace 改不了，要先 drop
+drop function if exists public.space_bookings(date, date);
+create function public.space_bookings(p_start date, p_end date)
+returns table(item_id text, start_date date, end_date date, status text, borrower text, reason text)
 language sql
 security definer set search_path = public
 stable
 as $$
   select oi.item_id, o.start_date, o.end_date, o.status,
-    case when auth.uid() is not null then s.student_id || ' ' || public.mask_name(s.name) end as borrower
+    case when auth.uid() is not null then s.student_id || ' ' || public.mask_name(s.name) end as borrower,
+    case when auth.uid() is not null then o.reason end as reason
   from public.order_items oi
   join public.orders o on o.id = oi.order_id
   join public.students s on s.id = o.student_id

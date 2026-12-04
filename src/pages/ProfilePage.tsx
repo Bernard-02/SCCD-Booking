@@ -49,6 +49,8 @@ const toModifyLines = (r: Receipt): ModifyLine[] => {
     const l = map.get(i.id) ?? { id: i.id, name: i.name, deposit: i.deposit, quantity: 0, held: 0 }
     l.quantity += i.quantity
     if (!i.pickupPending) l.held += i.quantity
+    // 分時段的設備（雷切機）借的日子：已點交＋待點交兩列的合起來
+    if (i.days) l.days = [...new Set([...(l.days ?? []), ...i.days])].sort()
     map.set(i.id, l)
   }
   return [...map.values()]
@@ -279,13 +281,26 @@ const RentalHistorySection: React.FC = () => {
     return null
   }
 
-  // 儲存修改：失敗回傳原因由對話框顯示（視窗保留，內容不丟）
-  const handleConfirmModify = async (items: { item_id: string; quantity: number }[]) => {
+  // 儲存修改：失敗回傳原因由對話框顯示（視窗保留，內容不丟）。
+  // 成功跳 toast＋復原（2026-12-04 Bernard）：復原＝把改之前的品項原樣再存一次（同一支 modify_my_order，規則照擋；
+  // 中間被別人借走就復原不了，跳原因）
+  const handleConfirmModify = async (items: { item_id: string; quantity: number; days?: string[] }[]) => {
     if (!modifying) return null
-    const res = await modifyMyOrder(modifying.rentalNumber, items)
+    const { rentalNumber } = modifying
+    const before = toModifyLines(modifying).map(l => ({ item_id: l.id, quantity: l.quantity, ...(l.days ? { days: l.days } : {}) }))
+    const res = await modifyMyOrder(rentalNumber, items)
     if (!res.ok) return res.message ?? t('Update failed, please try again', '修改失敗，請再試一次')
     setModifying(null)
     await loadOrders()
+    showToast(t(`Order ${rentalNumber} updated`, `已更新訂單 ${rentalNumber}`), 'success', {
+      label: t('Undo', '復原'),
+      run: async () => {
+        const back = await modifyMyOrder(rentalNumber, before)
+        await loadOrders()
+        if (back.ok) showToast(t(`Changes to ${rentalNumber} undone`, `已復原訂單 ${rentalNumber}`), 'success')
+        else showToast(back.message ?? t('Couldn’t undo. Please edit the order again.', '復原失敗，請再修改一次'))
+      }
+    })
     return null
   }
 
@@ -354,20 +369,11 @@ const RentalHistorySection: React.FC = () => {
   // 狀態標籤：顏色與中文同後台（adminUi 的 STATUS_META，2026-12-01 對齊；已取消原本 gray-mid 白字，改成後台的 gray-light 黑字），這裡只補英文
   const getStatusInfo = (status: OrderStatus) => ({ ...STATUS_META[status], en: STATUS_EN[status] })
 
-  // 獲取訂單種類標籤
-  // 種類標籤：設備＝小量／大量；空間單的 booking_type 'little' 是「個人」、'mass-group' 是「團體」
-  const getBookingTypeLabel = (type?: string, isEquip = true) => {
-    if (!isEquip) return type === 'mass-group' ? { en: 'Group', zh: '團體' } : { en: 'Personal', zh: '個人' }
-    switch (type) {
-      case 'mass-personal':
-        return { en: 'Mass - Personal', zh: '大量 - 個人' }
-      case 'mass-group':
-        return { en: 'Mass - Group', zh: '大量 - 團體' }
-      case 'little':
-      default:
-        return { en: 'Light', zh: '小量' }
-    }
-  }
+  // 種類標籤：類別＋類型併成一個，同清單頁（設備・小量／設備・大量／空間・個人／空間・團體；2026-12-04 Bernard，原本只寫小量、看不出是設備還是空間）。
+  // 設備沒有團體（設備頁的大量＝mass-personal），所以原本的「大量 - 個人」只寫大量；空間單的 booking_type 'little' 是個人、'mass-group' 是團體
+  const getBookingTypeLabel = (type?: string, isEquip = true) => isEquip
+    ? (type === 'little' || !type ? { en: 'Equipment · Light', zh: '設備・小量' } : { en: 'Equipment · Mass', zh: '設備・大量' })
+    : (type === 'mass-group' ? { en: 'Space · Group', zh: '空間・團體' } : { en: 'Space · Personal', zh: '空間・個人' })
 
   // 渲染倒數計時
   const renderCountdown = (receipt: Receipt, status: OrderStatus) => {
@@ -745,6 +751,7 @@ const ProfileDataSection: React.FC<{ part?: 'status' | 'fields' | 'none' }> = ({
   // 手機直接讀登入資料：存了就寫回去（updateUser），切到訂單分頁再回來、重新整理都還在
   const phone = currentUser?.phone || ''
   const [editMode, setEditMode] = useState<'password' | 'phone' | null>(null)
+  const [showEmail, setShowEmail] = useState(false) // Email 預設遮著，旁邊眼睛點了看完整的（同密碼欄的顯示／隱藏）
   const [toastMessage, setToastMessage] = useState<string | null>(null)
   // 當前最嚴重逾期單的營業日天數（第 1-6 級標籤即時計算，不入庫）
   const [worstOverdueDays, setWorstOverdueDays] = useState(0)
@@ -767,6 +774,10 @@ const ProfileDataSection: React.FC<{ part?: 'status' | 'fields' | 'none' }> = ({
   const suspendedByLevel = useSuspension()
   const isSuspended = suspendedByLevel || worstOverdueDays >= SUSPENSION_OVERDUE_DAYS
   const tier = Math.min(worstOverdueDays + 1, 6) // 第 1 級 = 無逾期
+  // 狀態卡片右邊的大 icon（2026-12-04 Bernard）：停權 dangerous 紅、逾期或待繳罰款 warning 橘、正常 check_circle 綠
+  const [statusIcon, statusColor] = isSuspended ? ['dangerous', 'var(--color-error)']
+    : worstOverdueDays > 0 || owed > 0 ? ['warning', 'var(--color-orange)']
+    : ['check_circle', 'var(--color-green)']
 
   // 對話框確認 → 寫入 Supabase（密碼：重新驗證後更新；手機：RPC 只改本人 phone）
   const handleEditConfirm = async (value: string, currentPassword?: string) => {
@@ -790,8 +801,10 @@ const ProfileDataSection: React.FC<{ part?: 'status' | 'fields' | 'none' }> = ({
   return (
     <div className="md:w-4/5">
       {/* 帳號狀態區塊（英上中下）：停權＞逾期警示（第 2-6 級）＞正常（第 1 級） */}
-      {/* 標題與說明之間 16px（gap，不在標題上寫 mb） */}
-      <div className={`account-status-section flex flex-col gap-4 max-md:text-center max-md:pt-4 max-md:pb-6 ${part && part !== 'status' ? 'hidden' : ''}`}>
+      {/* 標題與說明之間 16px（gap，不在標題上寫 mb）。
+          桌機＝彈窗那種卡片（gray-darker 底、1.5px 框、16px 圓角、內距 24px），右邊一個大 icon，下面不畫分隔線、隔 40px＝欄位每排的間距（2026-12-04 Bernard）；手機照舊置中、不加卡片和 icon */}
+      <div className={`account-status-section md:flex md:items-center md:gap-6 md:p-6 md:mb-10 md:bg-gray-darker md:border-[1.5px] md:border-gray-mid md:rounded-2xl max-md:text-center max-md:pt-4 max-md:pb-6 ${part && part !== 'status' ? 'hidden' : ''}`}>
+      <div className="flex-1 min-w-0 flex flex-col gap-4">
         {isSuspended ? (
           <>
             <div>
@@ -855,9 +868,8 @@ const ProfileDataSection: React.FC<{ part?: 'status' | 'fields' | 'none' }> = ({
           </>
         )}
       </div>
-
-      {/* 分割線（上下對稱間距）；手機不畫 */}
-      <div className={`border-t border-gray-mid my-12 ${part ? 'hidden' : ''}`}></div>
+        <span className="material-symbols-outlined shrink-0 max-md:hidden" style={{ fontSize: '48px', color: statusColor }} aria-hidden="true">{statusIcon}</span>
+      </div>
 
       {/* 個人資料欄位；手機每一項之間都是 24px */}
       <div className={`space-y-10 max-md:space-y-6 ${part && part !== 'fields' ? 'hidden' : ''}`}>
@@ -927,9 +939,21 @@ const ProfileDataSection: React.FC<{ part?: 'status' | 'fields' | 'none' }> = ({
           </div>
           <div>
             <label className="text-gray-light text-xs block mb-2">{t('Email', '電子郵件')}</label>
-            <p className="font-english text-white text-sm">
-              {maskEmail((currentUser?.email || `${currentUser?.studentId}@gm2.usc.edu.tw`).toLowerCase())}
-            </p>
+            {/* 排法同手機號碼那一欄（右邊一顆 icon 鈕）；眼睛＝顯示／隱藏完整的 Email，圖示同登入頁密碼欄 */}
+            <div className="flex items-center gap-3">
+              <p className="font-english text-white text-sm flex-1 min-w-0 break-all">
+                {(e => showEmail ? e : maskEmail(e))((currentUser?.email || `${currentUser?.studentId}@gm2.usc.edu.tw`).toLowerCase())}
+              </p>
+              <button
+                onClick={() => setShowEmail(v => !v)}
+                className={`text-white flex items-center ${TAP} ${BTN}`}
+                aria-label={showEmail ? t('Hide email', '隱藏電子郵件') : t('Show email', '顯示電子郵件')}
+                aria-pressed={showEmail}
+                title={showEmail ? t('Hide email', '隱藏電子郵件') : t('Show email', '顯示電子郵件')}
+              >
+                <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>{showEmail ? 'visibility_off' : 'visibility'}</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>

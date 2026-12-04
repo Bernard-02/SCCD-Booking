@@ -172,22 +172,20 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
     })
   }
 
-  // 處理刪除項目（帶淡出動畫）
-  const handleRemoveItem = (itemId: string, startDate: string, endDate: string) => {
-    const uniqueKey = `${itemId}_${startDate}_${endDate}`
-    // 標記為正在刪除
-    setRemovingItems(prev => new Set(prev).add(uniqueKey))
-
-    // 300ms 後實際刪除
+  // 刪除帶淡出動畫：先標記 key（那一列淡出），300ms 後才真的動購物車
+  const fadeThen = (key: string, run: () => void) => {
+    setRemovingItems(prev => new Set(prev).add(key))
     setTimeout(() => {
-      onRemoveItem(itemId, startDate, endDate)
+      run()
       setRemovingItems(prev => {
         const newSet = new Set(prev)
-        newSet.delete(uniqueKey)
+        newSet.delete(key)
         return newSet
       })
     }, 300)
   }
+  const handleRemoveItem = (itemId: string, startDate: string, endDate: string) =>
+    fadeThen(`${itemId}_${startDate}_${endDate}`, () => onRemoveItem(itemId, startDate, endDate))
 
   // 處理圖片點擊 - 顯示大圖
   const handleImageClick = (e: React.MouseEvent, imageSrc: string) => {
@@ -252,14 +250,15 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
   const maxQtyOf = (item: CartItem) =>
     getOriginalQuantity(item.id) - getReserved(item) - (getCartQuantity(item.id) - item.quantity)
 
-  // 組合缺貨時：拆開＝缺貨零件減到可借數量（組合拆散、照單件計）；整組移除＝扣掉這個組合的所有零件
-  const fixBundle = (group: DateGroup, set: { bundle: Bundle; count: number }, mode: 'split' | 'remove') => {
+  // 清單裡組合自己一列（2026-12-03 Bernard）：購物車存的還是零件，這一列的 − ＋ ✕ 是一次動這個組合的所有零件。
+  // delta＝加幾組（負的＝減；✕＝減掉全部組數）；split＝缺貨時拆開：缺貨的零件減到可借數量（組合拆散、照單件計）
+  const changeSet = (group: DateGroup, bundle: Bundle, delta: number | 'split') => {
     const next = readCart()
       .map((i: CartItem) => {
         if (i.category !== 'equipment' || i.startDate !== group.startDate || i.endDate !== group.endDate) return i
-        const part = set.bundle.items.find(c => c.equipmentId === i.id)
+        const part = bundle.items.find(c => c.equipmentId === i.id)
         if (!part) return i
-        if (mode === 'remove') return { ...i, quantity: i.quantity - set.count * part.quantity }
+        if (delta !== 'split') return { ...i, quantity: i.quantity + delta * part.quantity }
         return i.quantity > maxQtyOf(i) ? { ...i, quantity: Math.max(0, maxQtyOf(i)) } : i
       })
       .filter((i: CartItem) => i.quantity > 0)
@@ -339,11 +338,8 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
         }
         const bookingTypeLabel = getBookingTypeLabel()
 
-        // 計算實際數量總和
-        const getTotalItemCount = () => {
-          // 將所有項目的 quantity 加總
-          return group.items.reduce((sum, item) => sum + item.quantity, 0)
-        }
+        // 件數：設備的組合一組算 1（同清單裡組合自己一列）；空間每格、每間算 1
+        const getTotalItemCount = () => bundleCalc ? bundleCalc.units : group.items.reduce((sum, item) => sum + item.quantity, 0)
 
         const isSelected = selectedGroups.has(groupKey)
         const toggleSelect = () => {
@@ -372,7 +368,7 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
             }}
             disabled={isExpired}
             aria-label={mobile ? (filled ? t('Booking details (filled)', '借用資訊（已填）') : t('Fill in booking details', '填寫借用資訊')) : undefined}
-            className={`flex items-center justify-center gap-1 rounded-lg ${mobile ? 'relative shrink-0 w-9 h-9 after:absolute after:-inset-1' : 'pl-2 pr-3 py-1'} ${filled ? 'bg-green' : 'bg-yellow'} ${BTN}`}
+            className={`flex items-center justify-center gap-1 rounded-lg ${mobile ? 'relative shrink-0 w-9 h-9 after:absolute after:-inset-1' : 'h-7 pl-2 pr-3 leading-none'} ${filled ? 'bg-green' : 'bg-yellow'} ${BTN}`}
           >
             {filled ? (
               // 有底色的勾＝方頭方角、粗線（2026-12-01 Bernard；自架的 Material 字型沒有 wght 軸，check 調不粗，所以自己畫）
@@ -383,7 +379,7 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
               <span className={`material-symbols-outlined ${isExpired ? 'text-gray-light' : 'text-black'}`} style={{ fontSize: '20px' }}>description</span>
             )}
             {!mobile && (
-              <span className={`text-xs whitespace-nowrap ${isExpired ? 'text-gray-light' : 'text-black'}`}>
+              <span className={`text-xs leading-none whitespace-nowrap ${isExpired ? 'text-gray-light' : 'text-black'}`}>
                 {filled ? t('Filled', '資訊已填') : t('Details', '借用資訊')}
               </span>
             )}
@@ -393,6 +389,8 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
         return (
           // 選取模式：整組 padding 緩動右移 36px，圓圈從左側淡入（絕對定位在讓出的空間）
           <div key={groupKey} className={`mb-8 transition-[padding] duration-300 ease-in-out ${selectMode ? 'pl-9' : 'pl-0'}`}>
+            {/* 這張單的表頭（日期、標籤、按鈕、過期提示）捲動時黏在清單頂端，只有下面的品項在捲；捲到這張單結束就被下一張推上去（2026-12-03 Bernard） */}
+            <div className="sticky top-0 z-[2] bg-black">
             {/* 第一行：Checkbox（僅選取模式）+ 時間 + 押金 + Chevron */}
             <div className="relative flex items-center gap-3 max-md:gap-2">
               {/* Checkbox - 過期訂單也可以被選中用於刪除；invisible 讓隱藏時不能點也不能 tab 到 */}
@@ -453,41 +451,6 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
                 {t(`${categoryLabel.en} · ${bookingTypeLabel.en}`, `${categoryLabel.zh}・${bookingTypeLabel.zh}`)}
               </span>
 
-              {/* 湊成的組合（押金以組計、算 1 件）；組合名稱只有後台填的中文。
-                  零件缺貨（別人先送出）時變黃，讓使用者選拆開或整組不借 */}
-              {bundleCalc?.sets.map(s => {
-                const short = isExpired ? [] : s.bundle.items
-                  .map(c => group.items.find(i => i.id === c.equipmentId))
-                  .filter((i): i is CartItem => !!i && i.quantity > maxQtyOf(i))
-                const color = short.length > 0 ? 'var(--color-yellow)' : 'var(--color-green)'
-                return (
-                  <div key={s.bundle.id} className={`${CHIP} !pl-1.5 gap-1 border`} style={{ borderColor: color }}>
-                    <span className="material-symbols-outlined" style={{ fontSize: '16px', color }}>inventory_2</span>
-                    <span className="whitespace-nowrap" style={{ color }}>
-                      {itemName(s.bundle.id, s.bundle.name)} ×{s.count}
-                      {short.length > 0 && `：${short.map(i => i.name).join('、')}${t(' out of stock', '庫存不足')}`}
-                    </span>
-                    {short.length > 0 && (
-                      <>
-                        <button
-                          onClick={() => fixBundle(group, s, 'split')}
-                          title={t('Reduce the short parts to what is available; the rest is charged per item', '缺貨的零件減到可借數量，其餘照單件計')}
-                          className={`ml-2 text-yellow underline underline-offset-2 whitespace-nowrap ${BTN}`}
-                        >
-                          {t('Split', '拆開')}
-                        </button>
-                        <button
-                          onClick={() => fixBundle(group, s, 'remove')}
-                          className={`ml-2 text-yellow underline underline-offset-2 whitespace-nowrap ${BTN}`}
-                        >
-                          {t('Remove set', '整組移除')}
-                        </button>
-                      </>
-                    )}
-                  </div>
-                )
-              })}
-
               {/* 靠右：桌機是操作按鈕（借用資訊、新增），手機是這張單的押金 */}
               <div className="ml-auto flex items-center gap-3">
                 {mobile ? (
@@ -498,10 +461,10 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
                     <button
                       onClick={addMore}
                       disabled={isAddDisabled}
-                      className={`pl-2 pr-3 py-1 flex items-center justify-center gap-1 rounded-lg ${BTN_OUTLINE}`}
+                      className={`h-7 pl-2 pr-3 leading-none flex items-center justify-center gap-1 rounded-lg ${BTN_OUTLINE}`}
                     >
                       <span className="material-symbols-outlined text-md" style={{ fontSize: '20px' }}>add</span>
-                      <span className="text-xs whitespace-nowrap">{t('Add', '新增')}</span>
+                      <span className="text-xs leading-none whitespace-nowrap">{t('Add', '新增')}</span>
                     </button>
                   </>
                 )}
@@ -522,6 +485,7 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
                 </button>
               </div>
             )}
+            </div>
 
             {/* 項目列表 - 展開時往下滑開。日期已過期：整個清單鎖住、變淡（2026-11-20 Bernard：過期的單只能改日期或整張刪掉，
                 不能再動裡面的東西）——inert 擋點擊與鍵盤，pointer-events-none 給不認得 inert 的舊瀏覽器 */}
@@ -657,8 +621,86 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
                     return renderedItems
                   })()
                 ) : (
-                  // Equipment 項目渲染
-                  group.items.map(item => {
+                  // Equipment 項目渲染：先列湊成的組合（一組一列，2026-12-03 Bernard：原本是表頭的一個標籤、零件各列一列），再列湊不成組的單件
+                  <>
+                  {bundleCalc?.sets.map(s => {
+                    const b = s.bundle
+                    const key = `bundle:${b.id}_${group.startDate}_${group.endDate}`
+                    const parts = b.items.flatMap(c => {
+                      const item = group.items.find(i => i.id === c.equipmentId)
+                      return item ? [{ per: c.quantity, item }] : []
+                    })
+                    // 零件缺貨（別人先送出）：標出來，可以拆開（缺貨的零件減到可借數量，照單件計）或 ✕ 整組不借
+                    const short = isExpired ? [] : parts.filter(p => p.item.quantity > maxQtyOf(p.item)).map(p => p.item)
+                    // 多一組：每個零件都還借得到，且小量 9 件沒超過（一組算 1 件）
+                    const plusSet = group.items.map(i => {
+                      const c = b.items.find(c => c.equipmentId === i.id)
+                      return c ? { ...i, quantity: i.quantity + c.quantity } : i
+                    })
+                    const canIncrement = isExpired || (parts.every(p => p.item.quantity + p.per <= maxQtyOf(p.item)) && !isLittleBookingLimitReached(group, plusSet, 10))
+                    const canDecrement = isExpired || s.count > 1
+                    const image = b.image || images[parts[0]?.item.id] || parts[0]?.item.image
+                    return (
+                      <ItemRow
+                        key={key}
+                        className={`grid-cols-[80px_1fr_140px_120px_40px] max-md:grid-cols-[64px_1fr_auto] ${short.length > 0 ? 'opacity-50' : ''}`}
+                        swipe={swipe}
+                        fading={removingItems.has(key)}
+                        onRemove={() => fadeThen(key, () => changeSet(group, b, -s.count))}
+                        removeLabel={t('Remove set', '移除整組')}
+                      >
+                        <div
+                          className="w-[80px] h-[80px] max-md:w-16 max-md:h-16 max-md:row-span-2 flex-shrink-0 overflow-hidden cursor-pointer rounded-lg"
+                          onClick={(e) => handleImageClick(e, image)}
+                        >
+                          <img src={image} alt={b.name} className="w-full h-full object-cover transition-transform duration-300 hover:scale-110" />
+                        </div>
+
+                        {/* 名稱＋組合標籤（同設備頁的組合那一列）；下面一行是一組裡有什麼（分時段的雷切機帶借的日子） */}
+                        <div className="flex flex-col gap-1">
+                          <div className="flex items-center gap-2 text-sm text-white">
+                            {itemName(b.id, b.name)}
+                            <span className={`${CHIP} bg-white text-black`}>{t('Set', '組合')}</span>
+                          </div>
+                          <div className="text-xs text-gray-light">
+                            {parts.map(p => `${itemName(p.item.id, p.item.name)} ×${p.per}${p.item.days ? ` ${daysLabel(p.item.days, t(', ', '、'))}` : ''}`).join(t(', ', '、'))}
+                          </div>
+                          {short.length > 0 && (
+                            <div className="flex items-center gap-1">
+                              <span className="material-symbols-outlined text-xs text-pink">error</span>
+                              <span className="text-xs text-pink">
+                                {short.map(i => itemName(i.id, i.name)).join('、')} {t('out of stock', '庫存不足')}
+                                <button
+                                  onClick={() => changeSet(group, b, 'split')}
+                                  title={t('Reduce the short parts to what is available; the rest is charged per item', '缺貨的零件減到可借數量，其餘照單件計')}
+                                  className={`ml-2 underline underline-offset-2 ${BTN}`}
+                                >
+                                  {t('Split', '拆開')}
+                                </button>
+                              </span>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* 組數 */}
+                        <div className="flex items-center justify-center gap-4 max-md:gap-0 max-md:col-start-3 max-md:row-start-1">
+                          <button onClick={() => changeSet(group, b, -1)} disabled={!canDecrement} aria-label={t('Fewer', '減少')} className={`font-english text-sm text-white ${STEP_BOX} ${BTN}`}>-</button>
+                          <span className="font-english text-sm text-white w-8 text-center">{s.count}</span>
+                          <button onClick={() => changeSet(group, b, 1)} disabled={!canIncrement} aria-label={t('More', '增加')} className={`font-english text-sm text-white ${STEP_BOX} ${BTN}`}>+</button>
+                        </div>
+
+                        {/* 押金（以組計）；手機在名稱下面 */}
+                        <div className="font-english text-sm text-white text-center max-md:col-start-2 max-md:row-start-2 max-md:text-left">
+                          NT$ {(b.deposit * s.count).toLocaleString()}
+                        </div>
+                      </ItemRow>
+                    )
+                  })}
+                  {group.items.map(item => {
+                    // 這個設備扣掉組合用掉的，剩下的才是單件這一列（全被組合用掉就不列）
+                    const qty = bundleCalc ? bundleCalc.left[item.id] ?? 0 : item.quantity
+                    if (qty <= 0) return null
+                    const inSets = item.quantity - qty
                     const isRemoving = removingItems.has(`${item.id}_${group.startDate}_${group.endDate}`)
                     // 計算這個設備的最大可用數量（同型錄「可借數量」）
                     // 庫存 - 該時段他人訂單佔用（含 On Hold）- (購物車中所有相同設備的數量 - 當前這個項目的數量)
@@ -672,7 +714,7 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
                     // （補齊組合的最後一個零件會讓件數變少，所以看 +1 之後是否超過 9）
                     const plusOne = group.items.map(i => (i.id === item.id ? { ...i, quantity: i.quantity + 1 } : i))
                     const canIncrement = isExpired || (item.quantity < maxQtyForThisItem && !isLittleBookingLimitReached(group, plusOne, 10))
-                    const canDecrement = isExpired || item.quantity > 1
+                    const canDecrement = isExpired || qty > 1
 
                     // 判斷是否完全缺貨（當前數量超過最大可用數量）
                     const isOutOfStock = !isExpired && item.quantity > maxQtyForThisItem
@@ -683,7 +725,10 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
                         className={`grid-cols-[80px_1fr_140px_120px_40px] max-md:grid-cols-[64px_1fr_auto] ${isOutOfStock ? 'opacity-50' : ''}`}
                         swipe={swipe}
                         fading={isRemoving}
-                        onRemove={() => handleRemoveItem(item.id, group.startDate, group.endDate)}
+                        // 有一部分在組合裡：✕ 只拿掉單件這幾個，組合那一列不動
+                        onRemove={() => inSets > 0
+                          ? fadeThen(`${item.id}_${group.startDate}_${group.endDate}`, () => onQuantityChange(item.id, inSets))
+                          : handleRemoveItem(item.id, group.startDate, group.endDate)}
                         removeLabel={t('Remove', '移除')}
                       >
                         {/* 縮圖 */}
@@ -737,7 +782,7 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
                             -
                           </button>
                           <span className="font-english text-sm text-white w-8 text-center">
-                            {item.quantity}
+                            {qty}
                           </span>
                           <button
                             onClick={() => onQuantityChange(item.id, item.quantity + 1)}
@@ -751,11 +796,12 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
 
                         {/* 押金；手機在名稱下面 */}
                         <div className="font-english text-sm text-white text-center max-md:col-start-2 max-md:row-start-2 max-md:text-left">
-                          NT$ {(item.deposit * item.quantity).toLocaleString()}
+                          NT$ {(item.deposit * qty).toLocaleString()}
                         </div>
                       </ItemRow>
                     )
-                  })
+                  })}
+                  </>
                 )}
               </div>
             </Collapse>

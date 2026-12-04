@@ -18,6 +18,10 @@ const typeEn = (zh: string) => TYPE_EN[zh] ?? zh
 const names = (s: string) => s.split('」、「').map(n => `"${n}"`).join(', ')
 
 const EXACT: Record<string, string> = {
+  // 修改訂單加雷切機（modify-order.sql，2026-12-04）
+  '雷切機請選擇時段': 'Please pick your laser cutter slots.',
+  '雷切機選的時段不在租借日期內，請重新選擇時段': 'The laser cutter slots you picked are outside your rental dates. Please pick them again.',
+  '已取件的雷切機不能改時段': 'You can’t change laser cutter slots you’ve already picked up.',
   未登入: 'Please log in first.',
   查無此訂單: 'Order not found.',
   品項重複: 'Duplicate items in the order.',
@@ -70,6 +74,7 @@ const PATTERNS: [RegExp, (...m: string[]) => string][] = [
   [/^「(.+)」目前未開放，請從購物車移除$/, n => `"${n}" is currently closed. Please remove it from your cart.`],
   [/^「(.+)」該時段已被預約$/, n => `"${n}" is already booked for these dates.`],
   [/^「(.+)」(\d+\/\d+) 沒有開放（系學會休息），請改日期或改借另一班$/, (n, d) => `"${n}" isn’t open on ${d} (the SA is closed). Please change the dates or book the other shift.`],
+  [/^「(.+)」(\d+\/\d+) 沒有開放（系學會休息），請改借另一班或別天$/, (n, d) => `"${n}" isn’t open on ${d} (the SA is closed). Please book the other shift or another day.`],
   [/^「(.+)」選的時段不在租借日期內，請重新選擇時段$/, n => `The slots you picked for "${n}" are outside your rental dates. Please pick them again.`],
   [/^「(.+)」今天的時段已經過了，請重新選擇時段$/, n => `Today’s slot for "${n}" has already passed. Please pick your slots again.`],
   [/^「(.+)」該時段庫存不足（剩餘 (\d+)）$/, (n, q) => `Not enough "${n}" for these dates (${q} left).`],

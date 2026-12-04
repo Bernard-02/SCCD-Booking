@@ -103,33 +103,35 @@
     transform: translateY(-100%);
 }
 
+/* 選中的起租日／歸還日／中間的日子：綠色數字。不限 .cursor-pointer：選好整段後，起租日上限之後的日子不能點、但照樣要亮（2026-12-03）。
+   這幾個 class 只會加在可選的格子上（Calendar.tsx），停用的格子不會有 */
 /* 起租日選擇狀態 - 綠色數字 */
-.cursor-pointer.start-date {
+.start-date {
     position: relative;
 }
 
-.cursor-pointer.start-date .date-number-text,
-.cursor-pointer.start-date .date-number-hidden {
+.start-date .date-number-text,
+.start-date .date-number-hidden {
     color: var(--color-green) !important;
 }
 
 /* 歸還日選擇狀態 - 綠色數字 */
-.cursor-pointer.end-date {
+.end-date {
     position: relative;
 }
 
-.cursor-pointer.end-date .date-number-text,
-.cursor-pointer.end-date .date-number-hidden {
+.end-date .date-number-text,
+.end-date .date-number-hidden {
     color: var(--color-green) !important;
 }
 
 /* 範圍內的日期 - 綠色數字 */
-.cursor-pointer.in-range {
+.in-range {
     position: relative;
 }
 
-.cursor-pointer.in-range .date-number-text,
-.cursor-pointer.in-range .date-number-hidden {
+.in-range .date-number-text,
+.in-range .date-number-hidden {
     color: var(--color-green) !important;
 }
 
@@ -150,12 +152,12 @@
 }
 
 /* 同一天選擇狀態 - 綠色數字 */
-.cursor-pointer.same-day-selected {
+.same-day-selected {
     position: relative;
 }
 
-.cursor-pointer.same-day-selected .date-number-text,
-.cursor-pointer.same-day-selected .date-number-hidden {
+.same-day-selected .date-number-text,
+.same-day-selected .date-number-hidden {
     color: var(--color-green) !important;
 }
 

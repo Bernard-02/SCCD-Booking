@@ -14,10 +14,13 @@
   padding-right: var(--gutter);
 }
 
-/* 選取（反白）樣式 */
-::selection {
-  background-color: var(--color-white);
-  color: var(--color-black);
+/* 選取（反白）樣式：白底黑字。放在 layer 裡，白底的東西（搜尋框 focus）才能用 Tailwind 的 selection: 改成黑底白字蓋過去
+   （沒分層的規則永遠蓋過 Tailwind，見 CLAUDE.md） */
+@layer base {
+  ::selection {
+    background-color: var(--color-white);
+    color: var(--color-black);
+  }
 }
 
 /* 自定義checkbox樣式 */
@@ -55,11 +58,14 @@
 }
 
 /* ===== Toast 通用樣式 =====
-   位置（2026-12-01 Bernard）：桌機在 Header 下面、跟頁面第一行內容同高（＝main 的上距），右緣對齊頁面外框（--gutter，同 Header 的 icon），從右邊滑進來；
+   位置（2026-12-01 Bernard）：桌機在 Header 下面、右緣對齊頁面外框（--gutter，同 Header 的 icon），從右邊滑進來；
+   上下跟返回箭頭那一行置中對齊（2026-12-03 Bernard）：箭頭中線＝main 的上距＋12px（同設備／空間頁右上角的搜尋列），
+   toast 高度看字數（會換行），用 translate 往上半個自己的高度；滑進來的動畫用 transform，兩個分開寫不互相蓋。
    手機在底部分頁列上方、置中，從下面浮上來（見下面 @media） */
 .toast {
   position: fixed;
-  top: calc(var(--gutter) + 4rem);
+  top: calc(var(--gutter) + 4rem + 12px);
+  translate: 0 -50%;
   right: var(--gutter);
   transform: translateX(calc(100% + var(--gutter))); /* 收起時在右邊畫面外 */
   background-color: var(--color-white);
@@ -111,6 +117,7 @@
     left: var(--gutter);
     right: var(--gutter);
     margin-inline: auto;
+    translate: none;
     transform: translateY(1rem);
   }
 

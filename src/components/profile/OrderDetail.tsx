@@ -75,6 +75,9 @@ export const formatOrderTime = (iso?: string | null) => {
 // 金額靠右、最後一列不留下距：內容貼齊卡片的右、下 padding（2026-12-01 Bernard：原本金額欄靠左右邊空一截、最後一列 py-3 下面多一截）
 const ROW = 'grid grid-cols-[56px_1fr_60px_100px] gap-4 max-md:grid-cols-[56px_1fr_auto] max-md:gap-y-1 max-md:[&>:first-child]:row-span-2 max-md:[&>:nth-child(2)]:col-span-2 max-md:[&>:nth-child(3)]:text-left [&>:nth-child(4)]:text-right py-3 first:pt-0 last:pb-0 border-b border-gray-light last:border-b-0 items-center text-sm'
 
+// 設備裡「單件」「組合」兩組的小標（兩種都有才標）
+const SUB_LABEL = 'pb-3 text-xs text-gray-light'
+
 const Thumb: React.FC<{ src: string; alt: string }> = ({ src, alt }) => (
   <div className="w-14 h-14 overflow-hidden rounded-lg">
     <img src={src} alt={alt} className="w-full h-full object-cover" />
@@ -126,11 +129,35 @@ const OrderDetail: React.FC<{ receipt: Receipt; itemsOnly?: boolean }> = ({ rece
           <div>
             {!itemsOnly && <GroupHeader
               label={t('Equipment', '設備')}
-              count={equipment.reduce((s, i) => s + i.quantity, 0)}
+              // 件數同清單頁：一組算 1 件（2026-12-04，原本把零件一個個加起來）
+              count={equipmentSets.loose.reduce((s, i) => s + i.quantity, 0) + equipmentSets.sets.reduce((s, x) => s + x.count, 0)}
               // 一張單只有設備或只有空間：直接用 server 記錄的押金（已套用設備組合與 cap）
               deposit={receipt.totalDeposit}
             />}
-            {/* 湊成的組合一列（押金以組計），其餘單件照列 */}
+            {/* 單件在上、組合在下，各自一組（2026-12-04 Bernard）；兩種都有才標小標。湊成的組合一列（押金以組計） */}
+            {equipmentSets.loose.length > 0 && (
+            <div>
+            {equipmentSets.sets.length > 0 && <p className={SUB_LABEL}>{t('Single items', '單件')}</p>}
+            {equipmentSets.loose.map((item, idx) => (
+              <div key={`${item.id}-${idx}`} className={ROW}>
+                <Thumb src={item.image} alt={item.name} />
+                <div>
+                  {itemName(item.id, item.name)}
+                  {/* 修改訂單（情境 3）：取件後新增待點交／送單後改過 */}
+                  {item.pickupPending
+                    ? <span className={`${CHIP} ml-2 bg-yellow text-black`}>{t('To pick up', '待點交')}</span>
+                    : item.changedAt && <span className="text-2xs ml-2 opacity-50">{t('Changed', '已更動')}</span>}
+                  {item.days && <div className="text-2xs opacity-50 font-english">{daysLabel(item.days, t(', ', '、'))}</div>}
+                </div>
+                <div className="text-center font-english">{item.quantity}</div>
+                <div className="font-english">NT$ {(item.deposit * item.quantity).toLocaleString()}</div>
+              </div>
+            ))}
+            </div>
+            )}
+            {equipmentSets.sets.length > 0 && (
+            <div className={equipmentSets.loose.length > 0 ? 'mt-6' : ''}>
+            {equipmentSets.loose.length > 0 && <p className={SUB_LABEL}>{t('Sets', '組合')}</p>}
             {equipmentSets.sets.map(({ bundle, count }) => {
               const first = equipment.find(i => i.id === bundle.items[0]?.equipmentId)
               return (
@@ -151,21 +178,8 @@ const OrderDetail: React.FC<{ receipt: Receipt; itemsOnly?: boolean }> = ({ rece
                 </div>
               )
             })}
-            {equipmentSets.loose.map((item, idx) => (
-              <div key={`${item.id}-${idx}`} className={ROW}>
-                <Thumb src={item.image} alt={item.name} />
-                <div>
-                  {itemName(item.id, item.name)}
-                  {/* 修改訂單（情境 3）：取件後新增待點交／送單後改過 */}
-                  {item.pickupPending
-                    ? <span className={`${CHIP} ml-2 bg-yellow text-black`}>{t('To pick up', '待點交')}</span>
-                    : item.changedAt && <span className="text-2xs ml-2 opacity-50">{t('Changed', '已更動')}</span>}
-                  {item.days && <div className="text-2xs opacity-50 font-english">{daysLabel(item.days, t(', ', '、'))}</div>}
-                </div>
-                <div className="text-center font-english">{item.quantity}</div>
-                <div className="font-english">NT$ {(item.deposit * item.quantity).toLocaleString()}</div>
-              </div>
-            ))}
+            </div>
+            )}
           </div>
         )}
 
@@ -219,6 +233,7 @@ const OrderDetail: React.FC<{ receipt: Receipt; itemsOnly?: boolean }> = ({ rece
           </div>
         ))}
       </dl>
+      {/* 整頁一起捲（2026-12-04 試過只讓右邊清單在卡片裡捲，筆電上小量單也要捲、捲動區套捲動區，改回來） */}
       {items}
     </div>
   )

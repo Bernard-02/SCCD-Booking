@@ -16,8 +16,8 @@ import { BADGE } from '../common/btn'
 const BottomNav = () => {
   const t = useT()
   const { pathname, search } = useLocation()
-  const { cart } = useCart()
-  const count = cartItemCount(cart)
+  const { cart, bundles } = useCart()
+  const count = cartItemCount(cart, bundles)
   // 訂單、我的是同一頁的兩個分頁（ProfilePage，?tab=me＝我的）
   const me = new URLSearchParams(search).get('tab') === 'me'
   const tabs = [

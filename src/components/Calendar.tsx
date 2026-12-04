@@ -238,15 +238,19 @@ const Calendar: React.FC<CalendarProps> = ({
             currentDateOnly >= startDate && currentDateOnly <= hoveredDate &&
             hoveredDate >= startDate
 
+          // 選好整段之後，起租日上限（最遠 30 天）之後的日子不能再當新的起租日（isOutOfRange），但選中的那段照樣亮、只是不能點
+          // （2026-12-03 Bernard：選了 12/25–1/31，1/3 之後整段是灰的，看起來像沒選到）
+          const isSelectedPast = isOutOfRange && !isPastDate && !isBlocked && !!startDate && !!endDate && currentDateOnly >= startDate && currentDateOnly <= endDate
+
           let dateClasses = cellCls
 
           if (isExpiredRange) {
             // 過期範圍：黃色，不可選擇
             dateClasses += ' expired-date'
-          } else if (isPastDate || isOutOfRange || isBlocked) {
+          } else if ((isPastDate || isOutOfRange || isBlocked) && !isSelectedPast) {
             dateClasses += ' disabled-date'
           } else {
-            dateClasses += ' cursor-pointer'
+            dateClasses += isSelectedPast ? ' cursor-not-allowed' : ' cursor-pointer'
             // 有效範圍（綠色標記）
             if (isValidRange) {
               dateClasses += ' valid-range'

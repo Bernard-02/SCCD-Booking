@@ -5,7 +5,7 @@
 import type { CartItem } from '../../types/equipment'
 import type { BookingDetailsData } from '../common/BookingDetailsDialog'
 import { getCurrentStudentId } from '../../utils/authStorage'
-import { SHIFT_RE } from '../../utils/bundleUtils'
+import { SHIFT_RE, calcBundles, type Bundle } from '../../utils/bundleUtils'
 import { shiftPassed } from '../../utils/timeUtils'
 
 /** 購物車 localStorage key 前綴（連字號，非底線） */
@@ -33,9 +33,17 @@ const put = (key: string | null, value: unknown): void => {
 
 export const writeCart = (items: CartItem[]): void => put(cartKey(), items)
 
-/** 清單徽章的件數（Header、手機底部分頁列）：設備累加數量，編號區每格、教室每間算 1 */
-export const cartItemCount = (cart: CartItem[]): number =>
-  cart.reduce((sum, i) => sum + (i.category === 'equipment' ? i.quantity : i.category === 'space-block' || i.category === 'classroom' ? 1 : 0), 0)
+/** 清單的件數（Header、手機底部分頁列的徽章、清單頁標題）：設備累加數量、湊成的組合一組算 1（2026-12-03 Bernard，同清單裡組合自己一列），
+ *  編號區每格、教室每間算 1 */
+export const cartItemCount = (cart: CartItem[], bundles: Bundle[] = []): number => {
+  const eq: Record<string, CartItem[]> = {}
+  let n = 0
+  for (const i of cart) {
+    if (i.category === 'equipment') (eq[`${i.startDate}_${i.endDate}`] ??= []).push(i)
+    else if (i.category === 'space-block' || i.category === 'classroom') n++
+  }
+  return n + Object.values(eq).reduce((sum, items) => sum + calcBundles(items, bundles).units, 0)
+}
 
 /** 各單借用資訊（cartGroupKey → BookingDetailsData），同購物車依學號分開存：sccd_booking_details_{學號} */
 export const detailsKey = (): string | null => {

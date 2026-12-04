@@ -7,7 +7,7 @@
  * 時間軸＝這學期（2026-12-02 Bernard）：今天起到下一個寒暑假的最後一天，假期也排進來、時間軸上那一段變暗。
  * 寒暑假只看後台營業時間頁設定的（rental_blackouts），不自己猜；還沒設定就先排 31 天（同空間現況）。
  * 借用人只有登入才有（學號＋王O明，supabase/status-bookings.sql 在資料庫就遮好），訪客只看得到數量與日期。
- * 列哪些設備同清單：分類（全部／各分類／收藏）＋搜尋名稱。
+ * 列哪些設備同清單：分類（全部／各分類／收藏）＋搜尋名稱；分時段的雷切機午班＋晚班同清單併成一列（每一筆標哪一班）。
  */
 
 import React, { useEffect, useMemo, useState } from 'react'
@@ -17,6 +17,7 @@ import { useBookmarkStore } from '../../stores/bookmarkStore'
 import { useT } from '../../stores/langStore'
 import { contiguousRuns, daysLabel, dayKeysBetween, fromDateKey, toDateKey } from '../../utils/timeUtils'
 import { BOOKING_STATUS as BOOKING, bookingOccupies as occupies, StatusLegend } from '../common/DailyStatus'
+import { SHIFT_RE, shiftBaseName } from '../../utils/bundleUtils'
 import ImageLightbox from '../common/ImageLightbox'
 
 const md = (key: string) => `${Number(key.slice(5, 7))}/${Number(key.slice(8, 10))}`
@@ -73,10 +74,22 @@ const EquipmentStatus: React.FC<{ selectedCategory: string; search?: string }> =
   const rows = useMemo(() => {
     const bookmarked = new Set(bookmarkStore.getAllBookmarks())
     const q = search.trim().toLowerCase()
-    return Object.values(equipmentData).filter(e =>
+    const list = Object.values(equipmentData).filter(e =>
       (selectedCategory === '全部' || (selectedCategory === '收藏' ? bookmarked.has(e.id) : e.category === selectedCategory)) &&
       (!q || [e.name, itemName(e.id, e.name)].some(n => n.toLowerCase().includes(q)))
     )
+    // 分時段的那一對（雷切機午班＋晚班）同清單併成一列（2026-12-03 Bernard）：午班那個當代表，晚班的借用併進來
+    const pairs: Record<string, { noon?: typeof list[number]; evening?: typeof list[number] }> = {}
+    list.forEach(e => {
+      const m = e.name.match(SHIFT_RE)
+      if (m) (pairs[e.name.replace(SHIFT_RE, '')] ??= {})[m[1] === '午班' ? 'noon' : 'evening'] = e
+    })
+    return list.flatMap<{ e: typeof list[number]; evening?: typeof list[number] }>(e => {
+      const m = e.name.match(SHIFT_RE)
+      const p = m ? pairs[e.name.replace(SHIFT_RE, '')] : undefined
+      if (!p?.noon || !p.evening) return [{ e }]
+      return p.noon === e ? [{ e, evening: p.evening }] : []
+    })
   }, [equipmentData, selectedCategory, bookmarkStore, search, itemName])
 
   const toggle = (id: string) => setOpen(s => {
@@ -131,12 +144,19 @@ const EquipmentStatus: React.FC<{ selectedCategory: string; search?: string }> =
           <span className="w-5 shrink-0" />
         </div>
         <ul className="flex-1 min-h-0 overflow-y-auto">
-          {rows.map(e => {
-            const total = e.originalQuantity
-            // 逾期的排最前面，其餘照起租日（RPC 已排好）
-            const list = [...(bookings?.[e.id] ?? [])].sort((a, b) => Number(b.status === 'overdue') - Number(a.status === 'overdue'))
-            // 借用中＝今天佔著的（起租日還沒到的照樣列在展開裡，但不算）
-            const out = list.filter(b => occupies(b, today)).reduce((n, b) => n + b.quantity, 0)
+          {rows.map(({ e, evening }) => {
+            // 分時段併成一列：一台機器，總量取兩班較多的那個（各 1）
+            const total = evening ? Math.max(e.originalQuantity, evening.originalQuantity) : e.originalQuantity
+            // 每一筆記是哪一班（分時段才有）；逾期的排最前面，其餘照起租日
+            const list = [
+              ...(bookings?.[e.id] ?? []).map(b => ({ ...b, shift: evening ? 'noon' as const : undefined })),
+              ...(evening ? bookings?.[evening.id] ?? [] : []).map(b => ({ ...b, shift: 'evening' as const })),
+            ].sort((a, b) => Number(b.status === 'overdue') - Number(a.status === 'overdue') || a.start.localeCompare(b.start))
+            // 借用中＝今天佔著的（起租日還沒到的照樣列在展開裡，但不算）。分時段：兩班裡借出較多的那班（同清單的待繳押金），
+            // 只有一班被借＝另一班還能借，在庫標橘不標粉
+            const outOf = (shift?: 'noon' | 'evening') => list.filter(b => b.shift === shift && occupies(b, today)).reduce((n, b) => n + b.quantity, 0)
+            const out = evening ? Math.max(outOf('noon'), outOf('evening')) : outOf()
+            const partial = !!evening && outOf('noon') !== outOf('evening')
             const stock = Math.max(0, total - out)
             const isOpen = list.length > 0 && open.has(e.id)
             const head = (
@@ -149,12 +169,12 @@ const EquipmentStatus: React.FC<{ selectedCategory: string; search?: string }> =
                   <img src={e.mainImage} alt="" className="w-full h-full object-cover transition-transform duration-300 hover:scale-110" />
                 </span>
                 <span className="flex-1 min-w-0">
-                  <span className="block text-sm text-white">{itemName(e.id, e.name)}</span>
+                  <span className="block text-sm text-white">{evening ? shiftBaseName(itemName(e.id, e.name)) : itemName(e.id, e.name)}</span>
                   {e.location && <span className="block mt-1 text-xs text-gray-light font-chinese">{e.location}</span>}
                 </span>
                 <span className={`${NUM} text-sm text-white font-english`}>{total}</span>
                 {/* 在庫同清單的顏色（部分借出橘、借完粉）；還在讀先放一個點 */}
-                <span className={`${NUM} text-sm font-english ${!bookings ? 'text-gray-mid' : stock === 0 ? 'text-pink' : out > 0 ? 'text-orange' : 'text-white'}`}>{bookings ? stock : '·'}</span>
+                <span className={`${NUM} text-sm font-english ${!bookings ? 'text-gray-mid' : stock === 0 && !partial ? 'text-pink' : out > 0 ? 'text-orange' : 'text-white'}`}>{bookings ? stock : '·'}</span>
                 <span className={`${NUM} text-sm font-english ${!bookings ? 'text-gray-mid' : out > 0 ? 'text-white' : 'text-gray-light'}`}>{bookings ? out : '·'}</span>
                 {/* 每一列都有箭頭：有單＝可以點開；沒單＝停用的樣子（20%），看得出來這一列打不開 */}
                 <span className={`material-symbols-outlined w-5 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''} ${list.length ? '' : 'opacity-20 cursor-not-allowed'}`} style={{ fontSize: '20px' }}>expand_more</span>
@@ -181,6 +201,7 @@ const EquipmentStatus: React.FC<{ selectedCategory: string; search?: string }> =
                     {list.map((b, i) => {
                       const s = BOOKING[b.status]
                       const gap = b.borrower?.indexOf(' ') ?? -1
+                      const shift = b.shift && (b.shift === 'noon' ? t('Noon', '午班') : t('Evening', '晚班'))
                       return (
                         <div key={i} className="flex max-md:flex-col md:items-center gap-x-6 gap-y-2 py-2">
                           <div className="w-64 shrink-0 text-xs">
@@ -189,12 +210,13 @@ const EquipmentStatus: React.FC<{ selectedCategory: string; search?: string }> =
                               {/* 借用人只有登入才拿得到；學號＋名字不拆開換行 */}
                               {b.borrower && <span className="text-gray-light"> · <span className="whitespace-nowrap"><span className="font-english">{b.borrower.slice(0, gap)}</span> {b.borrower.slice(gap + 1)}</span></span>}
                             </div>
-                            {/* 狀態＋起租日／歸還日（分時段的雷切機寫使用日），日期白字 */}
+                            {/* 狀態＋起租日／歸還日（分時段的雷切機寫哪一班＋借的那幾天），日期白字 */}
                             <div className="mt-1 text-2xs text-gray-light">
                               <span className={s.text}>{t(s.en, s.zh)}</span>
                               {b.days
-                                ? <> · <span className="whitespace-nowrap">{t('Days', '使用日')} <span className="font-english text-white">{daysLabel(b.days)}</span></span></>
+                                ? <> · <span className="whitespace-nowrap">{shift ?? t('Days', '使用日')} <span className="font-english text-white">{daysLabel(b.days)}</span></span></>
                                 : <>
+                                    {shift && <> · {shift}</>}
                                     {' · '}<span className="whitespace-nowrap">{t('Start', '起租日')} <span className="font-english text-white">{md(b.start)}</span></span>
                                     {' · '}<span className="whitespace-nowrap">{t('Return', '歸還日')} <span className="font-english text-white">{md(b.end)}</span></span>
                                   </>}

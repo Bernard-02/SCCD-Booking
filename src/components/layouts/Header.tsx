@@ -50,7 +50,7 @@ const Header: React.FC = () => {
     : MOBILE_TITLES[pathname] ? t(...MOBILE_TITLES[pathname]) : 'SCCDSA Booking'
   // 這一頁畫出來了：推頁動畫（utils/pageSlide）等的就是這個（「我的」的內頁只換 ?view，所以也看 search）
   React.useLayoutEffect(pageReady, [pathname, search])
-  const { cart } = useCart()
+  const { cart, bundles } = useCart()
   const { isAuthenticated, currentUser } = useAuth()
   const [notificationMenuOpen, setNotificationMenuOpen] = React.useState(false)
   const [notifications, setNotifications] = React.useState<Notification[]>([])
@@ -114,7 +114,7 @@ const Header: React.FC = () => {
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [notificationMenuOpen])
 
-  const cartCount = cartItemCount(cart)
+  const cartCount = cartItemCount(cart, bundles)
 
   // Info：開 InfoDialog（左分頁、右內容）
   const infoBtn = (
