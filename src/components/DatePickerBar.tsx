@@ -211,7 +211,7 @@ const DatePickerBar: React.FC<DatePickerBarProps> = ({ type }) => {
       (item.category === 'equipment' ? 'equipment' : 'space') === type && match(item.bookingType || 'little')
     )
     if (items.length === 0) return null
-    const isExpired = (i: CartItem) => periodExpired(i.startDate, i.endDate)
+    const isExpired = (i: CartItem) => periodExpired(i.startDate)
     const pick = items.find(isExpired) ?? items[0]
     return {
       startDate: pick.startDate,
@@ -438,7 +438,7 @@ const DatePickerBar: React.FC<DatePickerBarProps> = ({ type }) => {
           const bookingType = item.bookingType || 'little'
           const periodTotal = periodTotals.get(periodKey) || 0
 
-          const isExpired = periodExpired(item.startDate, item.endDate)
+          const isExpired = periodExpired(item.startDate)
 
           // 小量訂單且已達到 9 件限制時禁用（過期時段不禁用，開放點擊編輯日期）
           const isDisabled = !isExpired && type === 'equipment' && bookingType === 'little' && periodTotal >= 9

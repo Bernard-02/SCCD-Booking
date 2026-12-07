@@ -85,5 +85,6 @@ html[data-slide]::view-transition-new(root) {
 }
 @media (prefers-reduced-motion: no-preference) {
   html[data-slide="push"]::view-transition-new(root) { animation: slideInRight 0.3s ease-out; }
-  html[data-slide="pop"]::view-transition-old(root) { animation: slideOutRight 0.3s ease-in; z-index: 1; }
+  /* forwards：播完停在畫面外。沒寫的話動畫結束到轉場收掉之間有一個畫格，舊畫面截圖跳回原位蓋滿整頁＝閃一下剛離開的那頁（2026-12-06 Bernard 回報） */
+  html[data-slide="pop"]::view-transition-old(root) { animation: slideOutRight 0.3s ease-in forwards; z-index: 1; }
 }

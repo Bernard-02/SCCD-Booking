@@ -8,7 +8,7 @@
  * 休息日／法定假日：倒數與逾期跳過、歸還順延；新增休息日自動發公告＋通知受影響訂單。封鎖：擋新單、前台日曆灰化。
  */
 
-import { BTN } from '@/components/common/btn'
+import { BTN, DIALOG_CTA } from '@/components/common/btn'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import CloseButton from '../components/common/CloseButton'
 import {
@@ -477,7 +477,7 @@ const AdminHoursPage: React.FC = () => {
                             <span className="font-english text-white">{fmtDay(popRun[0].day)} ～ {fmtDay(popRun[popRun.length - 1].day)}</span>
                           </div>
                           <div className="flex justify-end">
-                            <button onClick={() => handleDeleteClosed(popRun)} className={`text-white ${BTN}`}>刪除整段</button>
+                            <button onClick={() => handleDeleteClosed(popRun)} className={`${DIALOG_CTA} bg-error ${BTN}`}>刪除整段</button>
                           </div>
                         </>
                       )}
@@ -535,7 +535,7 @@ const AdminHoursPage: React.FC = () => {
                         <button
                           onClick={handleAddClosed}
                           disabled={busy}
-                          className={`text-white ${BTN}`}
+                          className={`${DIALOG_CTA} bg-white ${BTN}`}
                         >
                           {busy ? '處理中…' : '新增'}
                         </button>

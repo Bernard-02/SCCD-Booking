@@ -146,11 +146,12 @@ npm test           # vitest 單元測試（timeUtils／gradeUtils／useCart／us
   延期改申請制（學生送 `orders.extend_request`，學會在訂單頁「通過延期」才真的延／拆子單，沒確認照原歸還日）；學生可自己取消還沒繳押金的單（`cancel_my_order`）；
   收押金與取件一律分兩步、各選經手人（小量單也會經過「已繳待取件」，收完押金接著跳取件確認框；沒取件的自動取消只限有預選取件時段的大量設備），收罰款也記經手人；沒留手機不能送單；清單頁送出前跳確認框；
   清單裡被別人先借走的空間標出來並鎖住送出鈕；訂單頁「清除已完成」＝封存（`orders.archived_at`，不刪資料：訂單要留紀錄）；
-  後台待繳費的單顯示到期時間點「期限 11/16（一）20:00」（`timeUtils.pendingDeadline`），不寫剩幾小時（週五關門後送的單期限是週一）；學生 Profile 的倒數維持原樣。
+  後台待繳費的單顯示到期時間點「期限 11/16（一）20:00」（`timeUtils.pendingDeadline`），不寫剩幾小時（週五關門後送的單期限是週一）；學生這邊（Profile 訂單卡、送出確認視窗）2026-12-07 改寫實際能繳的最後時間點「請於 12/4（五）19:00 前繳交押金」＝期限前最後一班值班結束（`timeUtils.lastPayTime`；期限常落在半夜或週末，週五凌晨送的單期限是週一凌晨），過了寫「已過繳交時間，將自動取消」；自動取消照舊看期限本身。
   後台通知頁點一則＝那則已讀（`operator_mark_notification_read`，`AdminLayout` 的 `markRead` 經 Outlet context 給通知頁）。
   組合的刪除收在修改對話框裡（先確認，刪掉後 toast 可復原）：可復原的刪除用 `useToast` 的第三個參數 `undo`（`showToast(訊息, 'success', { label: '復原', run })`）。
-- **過了最後營業時間的歸還日**（2026-11-14）：過了今天 19:00，歸還日不能是今天、最早明天（起租日照舊可以是今天；設備、空間都一樣）——
-  `timeUtils.minEndDate`／`periodExpired`，選日期（`DatePickerBar`、`DateEditDialog`）、`useCart.addToCart`、清單頁的「已過期」、`submit_orders` 都看它。規則見 rental-rules.md §2。
+- **過了最後營業時間，今天就不能借**（歸還日 2026-11-14、起租日 2026-12-07 Bernard）：過了今天的最後營業時間，起租日、歸還日都不能是今天、最早明天（設備、空間都一樣；今天已經沒辦法取件）。
+  最後營業時間跟著學會的班（2026-12-07 Bernard）：晚班有開 19:00、晚班休息 13:00、週末或整天公休今天整天不能借；公休集合由 `fetchClosedDates` 抓到時記進 `timeUtils`（`rememberClosedDates`，`DateSelectionProvider` 一開就抓），同步的 `minEndDate` 預設讀那份——
+  `timeUtils.minEndDate`／`minStartDate`／`periodExpired`（只看起租日，歸還日不會比它早），選日期（`DatePickerBar`、`DateEditDialog`）、日期列自動往後推（`DateSelectionContext`）、`useCart.addToCart`、清單頁的「已過期」、`submit_orders` 都看它。規則見 rental-rules.md §2。
 - **設備頁、空間頁的「清單／現況」切換**（設備 2026-11-14、空間 2026-11-29，前台）：切換鈕 `ViewToggle`（`components/common/DailyStatus`）兩頁共用：一顆 icon 鈕、不寫字，顯示的是點了會換過去的那個；桌機在右上角（2026-12-01 Bernard 從兩顆有字改成一顆）。
   桌機右上角那一列（搜尋框＋切換鈕）跟左邊返回箭頭的中線對齊（2026-12-03 Bernard：原本離表頭太近）：放在內容外面一層不佔高度的 `container`（往上凸 6px，放進內容那層會被 overflow-hidden 切掉），`EquipmentPage`／`SpacePage` 同寫法。
   兩頁的逐筆借用都用 `supabase/status-bookings.sql`（`equipment_bookings`、`space_bookings`、遮名 `mask_name`；2026-12-01 原本的 equipment-bookings.sql 併進來；2026-12-03 `space_bookings` 多回 `reason`＝使用原因，已貼、2026-12-04 確認線上有回 reason）。
@@ -177,6 +178,7 @@ npm test           # vitest 單元測試（timeUtils／gradeUtils／useCart／us
   **後台不做現況頁**（2026-12-01 Bernard：後台看訂單就好）。
 - **設備清單：單個、組合分開借**（2026-11-15，前台）：每個組合自己一列（`EquipmentGrid` 的 `bundleRows`，列的 id＝組合 id，排在單件前面、標「組合」chip、數量＝組數），
   單件那幾列沒有「單個／整組」下拉；單個加入組合內的設備時照舊跳「要整組借嗎？」。規則見 rental-rules.md §3.1。
+  「要整組借嗎？」（2026-12-07 Bernard）：不寫說明文字，一張組合卡片＝圖、名稱、押金／組、可借幾組，點了展開零件（數量跟著組數）；下面組數同清單（桌機 − ＋ 只有字、數字可以打，手機有框＝`btn.ts` 的 `STEP_BOX`）；按鈕＝取消｜單件加入（灰底）｜整組加入。
   **單件、組合分開列**（2026-12-03 Bernard）：設備頁左欄分類下面一顆「單件｜組合」膠囊（Bernard 給的參考是一顆開關：灰底全圓膠囊、白色圓鈕滑到選中那半，四周露 4px 灰邊，高 36〔＝工具鈕，Bernard 嫌 44 太大〕、兩半各 64），預設單件＝只列單個設備、組合＝只列組合（`EquipmentGrid` 的 `bundleMode`）；
   列出來的組合名稱後面不再標「組合」chip；組合模式的表格表頭寫「押金/組」（列裡不再標 /組，卡片照標），名稱後面多一欄「內容」（40px＝收藏欄寬，再寬名稱在 1280 會斷行）：ⓘ 點了開純資訊視窗列零件（圖、名稱、一組幾個；`ConfirmDialog` 的 `closeOnly`），名稱下面不再列零件（2026-12-04 Bernard）。分類、搜尋、狀態篩選兩邊都吃；單件模式下加入組合內的設備照舊問要不要整組借。只有清單有，現況模式不顯示。手機在分類膠囊與清單之間。
 - **分時段的設備（雷切機）**（2026-11-14）：只能在營業時間用，借午班、晚班或兩班。資料是兩個設備「雷切機（午班）」「雷切機（晚班）」各 1 台（佔用各算各的），
@@ -205,8 +207,8 @@ npm test           # vitest 單元測試（timeUtils／gradeUtils／useCart／us
 - **寫法**：手機覆寫一律用 `max-md:`／`max-lg:`，桌機 class 不動（改動最小、不會誤傷桌機）。Tailwind v4 的 `hover:` 只在有滑鼠的裝置生效，不用另外處理觸控黏住。
 - **清單列**：`EquipmentGrid`／`ClassroomList` 用 `card:` 變體（`src/index.css`，容器 < 940px 改卡片），看容器寬不看視窗。父層要有 `@container`，且不要放在含 `fixed` 子元素（全螢幕圖片）的外層，container 會變成 fixed 的定位基準。
 - **模式**：優先用響應式 class 寫成單份 JSX（參考 `HomePage` 登入頁）。差太多的區塊才用「同頁兩份 JSX」——桌機 `hidden md:block`／`md:flex`、手機 `md:hidden`（參考 `BookingResourcesPage`）；`hidden` 只是 CSS 隱藏，兩份都會 mount，自己抓資料的元件（如 `EquipmentGrid`）不要用這招，改用 `matchMedia` 只 mount 一份。
-- **字級**（2026-11-06 定）：手機另有一組字級，在 `src/index.css` 的 `@media` 覆寫 token（18／20／24／28／40），主要內文 `text-sm` 手機 14px（2026-11-11 改）、`text-xs` 12、`text-2xs` 11（2026-11-29 Bernard 改，原本 14／12，xs 跟 sm 一樣大）；不寫死 px，手機沒有剛好的 token 就用最接近的；元件照寫 `text-*` 就好，排版真的塞不下才加 `max-md:text-*`。手機輸入框固定 16px，否則 iOS 聚焦會放大整頁。
-- **收合**（2026-11-06 定）：桌機一次呈現、手機可收起的內容用 `Collapse` 的 `below="md"`／`"lg"`（純 CSS，以上永遠展開）。目前有圖例（設備頁在搜尋列右邊的篩選鈕、空間頁在標題列「狀態」鈕）、使用教學段落；日期列 `lg` 以下預設收著（自己一套，見下面「手機日期列」）；設備卡片不收合，其餘欄位在明細面板（見下面「設備頁手機版面」）。**警示、缺貨與送出條件不收**，學生要看得到為什麼不能送出
+- **字級**（2026-11-06 定）：手機另有一組字級，在 `src/index.css` 的 `@media` 覆寫 token（18／20／24／28／40），主要內文 `text-sm` 手機 14px（2026-11-11 改）、`text-xs` 12、`text-2xs` 11（2026-11-29 Bernard 改，原本 14／12，xs 跟 sm 一樣大）；不寫死 px，手機沒有剛好的 token 就用最接近的；元件照寫 `text-*` 就好，排版真的塞不下才加 `max-md:text-*`。手機輸入框固定 16px，否則 iOS 聚焦會放大整頁；提示字（placeholder）縮回 14px＝旁邊的內文（2026-12-06 Bernard：16px 的提示字看起來很大；iOS 看的是輸入框本身的字級，不受影響）。
+- **收合**（2026-11-06 定）：桌機一次呈現、手機可收起的內容用 `Collapse` 的 `below="md"`／`"lg"`（純 CSS，以上永遠展開）。目前有空間頁編號區的地圖圖例（標題列「狀態」鈕）、使用教學段落（設備頁、空間頁教室的狀態篩選 `lg` 以下改成篩選選單 `FilterMenu`，見「下拉選單」）；日期列 `lg` 以下預設收著（自己一套，見下面「手機日期列」）；設備卡片不收合，其餘欄位在明細面板（見下面「設備頁手機版面」）。**警示、缺貨與送出條件不收**，學生要看得到為什麼不能送出
   （例外：清單頁 `lg` 以下收在「完成額外資訊」那一條裡，沒完成時那一條是黃的，見下面「清單頁手機版面」）。
   圓圈線寬一律 2px（`.custom-checkbox` 全站）＝Material icon 的線寬，擺在 icon 旁邊才不會顯得細。
   **勾的樣式**（2026-12-01 Bernard）：**全站勾選框一律長得跟清單左邊選取訂單的圈一樣**＝Material `radio_button_unchecked` 灰／`check_circle` 綠（線框圈＋勾、不填底）——
@@ -215,6 +217,7 @@ npm test           # vitest 單元測試（timeUtils／gradeUtils／useCart／us
 - **日曆**：`Calendar` 內部用 `hooks/useIsMobile`，手機自動單月，呼叫端不用傳 prop。排列差異用 CSS 就好，`useIsMobile` 只給渲染內容不同的地方（其他斷點用同檔的 `useMedia(query)`）。
   選好整段之後，起租日上限（最遠 30 天）之後的日子不能再點來當新的起租日，但選中的那段照樣亮綠（`Calendar` 的 `isSelectedPast`；`css/booking.css` 的選中樣式不再限 `.cursor-pointer`；2026-12-03 Bernard 回報選了 1/31 卻不亮）。
   例外：`lg` 以下日期列的日曆面板用 `variant="scroll"`（本月起三個月直排往下捲、沒有翻月箭頭；星期列固定在上面、只有月份那塊捲——不用 sticky，捲上去的數字會從上面透出來；每欄與月份置中）；購物車的 `DateEditDialog` 手機仍是單月翻頁。
+- **捲軸**：全站預設藏起來，桌機要白色細捲軸的容器加 `custom-scrollbar`（`css/scrollbar.css`）；手機（md 以下）連 `custom-scrollbar` 也不畫（2026-12-06 Bernard）。
 - **觸控**：hover-only 的互動（tooltip、hover 預覽）必須有觸控替代；可點擊目標最小 44×44px，icon 鈕接 `TAP`（`components/common/btn.ts`，撐大點擊範圍但版面不變）。A5F 地圖格子手機上點不到（玻璃牆最窄 2.4px），`lg` 以下由 `SpacePage` 的格子清單代替，雙指縮放用瀏覽器原生。
 - **加到主畫面**（2026-11-19，手機往 app 方向走的第一步）：`public/manifest.webmanifest`＋`public/Icons`（佔位圖，等 Bernard 出圖；路徑大寫 I，Vercel 分大小寫）＋`index.html` 的幾行 meta。
   不做 service worker、推播。瀏海／底部橫條沒有另外處理：沒開 `viewport-fit=cover`，iOS 自己留白，顏色＝`body` 的黑底（`src/index.css`）。
@@ -223,16 +226,17 @@ npm test           # vitest 單元測試（timeUtils／gradeUtils／useCart／us
   五格＝空間／設備／清單／訂單／我的（2026-11-21 Bernard：原本的「首頁」拆成空間、設備兩格，不用每次進型錄再選），順序照租借流程；
   **手機沒有型錄頁**：`/catalog` 在手機轉去 `/space`（`BookingResourcesPage`，登入後、訪客模式、返回鈕的落點都經過它），桌機照舊。選中白字＋實心 icon、未選中灰字。高度 62px：上下各 10px（2026-11-29 Bernard；原本上 16 兼當跟頁面內容的間距，貼著它的區塊要自己留下邊距）。
   訂單、我的是 `ProfilePage` 的兩個分頁，分頁放網址：`/profile`＝訂單、`/profile?tab=me`＝個人資料（桌機左選單也改寫網址）；手機沒有左選單，
-  手機的「我的」（2026-11-20 Bernard 定）：最上面帳號狀態與說明置中，下面一串選單（`components/profile/MobileSettings`，不畫線）＝個人資料／語言／其他連結／（學會成員才有的後台）／登出；
+  手機的「我的」（2026-11-20 Bernard 定）：最上面帳號狀態＝跟桌機同一張卡片（文字在左、狀態 icon 在右；2026-12-06 Bernard，原本置中、沒卡片），下面一串選單（`components/profile/MobileSettings`，不畫線）＝個人資料／語言／其他連結／（學會成員才有的後台）／登出；
   前三個點進內頁，內頁放網址 `?tab=me&view=info｜lang｜links`（手機返回鍵回得來），Header 只有左邊的返回箭頭、內頁標題在箭頭下面一列（`Header` 的 `ME_VIEWS`，標題由 `ProfilePage` 畫），
   進出同通知頁整頁推進來（`pageSlide`；Header 的 `pageReady` 因此也看 `search`）。個人資料內頁＝原本的欄位直排、每項間距 24px；語言內頁選中文／English；其他連結內頁三個外部連結。
   帳號狀態與欄位是同一個 `ProfileDataSection`（`part` 決定畫哪一塊，用 `hidden` 藏、一直掛著，進出內頁不重抓訂單）。桌機照舊：一頁、左選單、語言與連結在 Footer。手機 Header 沒有 Cart（在分頁列）。
   訂單／我的沒登入照舊由 `ProtectedRoute` 導去登入；清單頁訪客看得到（空的＋「登入以開始租借」）。
-  通知頁亮著的是「我的」（鈴鐺只在那裡）。icon 20px、與文字間距 6px（2026-11-20）。
+  通知頁亮著的是「我的」（鈴鐺只在那裡）。icon 24px、與文字間距 2px（2026-12-06 Bernard 嫌購物車徽章太大時從 20px／6px 改回，同 Material 3 底部列；整列高度不變）。
 - **手機通知**（2026-11-20，Bernard 定）：鈴鐺只在「我的」的 Header 右邊，其他頁（含通知頁本身）沒有。點了**整頁**（連 Header）從右邊蓋在「我的」上面，
   通知頁 Header 的返回箭頭＝整頁往右退出去，底部分頁列不動——`utils/pageSlide`（瀏覽器原生 View Transitions，Chrome 111／Safari 18 起，沒有的直接換頁；
   動畫在 `css/animations.css`；等新頁的 `Header` 掛上來才開始動，1 秒沒等到就不播；有單元測試）。`Header` 把已經抓到的清單用 router state 帶過去，滑進來時就有內容。
   手機的返回手勢／瀏覽器上一頁沒有這個動畫。
+  退出的動畫要寫 `forwards`（2026-12-06 修）：沒寫的話播完到轉場收掉之間有一個畫格，舊畫面截圖跳回原位＝閃一下剛離開的那頁；自己寫的離場動畫都要停在終點。
   **電腦 DevTools 模擬手機（有設 DPR 的機型）看會「閃一下」**：動畫期間前一頁是瀏覽器拍的快照，模擬 DPR 時快照是用螢幕真正的解析度拍再放大，字會糊 0.3 秒；
   真正的 DPR 下快照跟原畫面逐像素相同（2026-11-20 量過 1／1.5／2 倍；iPhone 沒測）。要不要為了模擬器也乾淨而換做法（兩頁都用真的畫面疊），等 Bernard。
   **其他頁看不到有沒有未讀**——要不要在「我的」那格加未讀點，等 Bernard。
@@ -264,12 +268,12 @@ npm test           # vitest 單元測試（timeUtils／gradeUtils／useCart／us
 - **清單頁手機版面**（2026-11-20，Bernard 定，同日調過第二輪）：底部（`lg` 以下，`RentalListPage` 的 `compact`，用 `useMedia`；桌機照舊是右欄）固定兩條，外層自己上下各留 6px（2026-11-29）、最上面的橫線伸到螢幕兩邊（負邊距抵掉 `.container` 的左右邊距；清單空的時候沒有這條線，空狀態的提示在剩下那塊的正中間，2026-11-29）——
   上「完成額外資訊」（沒有外框：前面一個 icon＋字，還有沒完成的＝黃、都完成＝綠＋改字「額外資訊已完成」，箭頭維持白色；預設收著，點了往上展開：過期 → 填寫借用資訊 → 缺貨等其他），
   下 選取／總押金（標籤在上、金額 `text-sm` 在下）／送出。**同意條款的勾選與 24 小時說明在送出後的確認視窗裡**（勾了才能按送出；桌機照舊在右欄勾）。
-  押金明細不另外列（每張單自己有金額）。「選取」從頁面上方搬到左下角（手機沒有上面那一列了）；選取模式那一條變成左「取消」「清除」、右「送出」（總押金收掉，放不下）。
+  押金明細不另外列（每張單自己有金額）。「選取」從頁面上方搬到左下角（手機沒有上面那一列了），選取／取消／清除跟送出同高 44（2026-12-06 Bernard，原本 36）；選取模式那一條變成左「取消」「清除」、右「送出」（總押金收掉，放不下）。
   **選取模式下送出＝只送選中的訂單**（2026-12-01 Bernard，桌機手機同；原本選取只用來清除、一律整車送）：設備、空間本來就是不同的單，填好一張就能先送，
   送出條件、總押金、確認視窗都只看選中的（`RentalListPage` 的 `submitCart`），沒選的留在購物車；平常（不在選取模式）照舊整車送。選取模式還沒選訂單時，檢查清單／「完成額外資訊」那一條不顯示。
   停權提示不收，固定在那一條上面。
   清單（`md` 以下，`CartList` 的 `mobile`，用 `useIsMobile`）每張單：第一行 日期 ›（`text-sm`，2026-11-29 從寫死的 16px 改；點了照這個日期去設備／空間頁加東西，不能加時只是字、沒有 ›）＋借用資訊 icon 鈕（黃＝沒填、綠勾＝填了）＋展開鈕；
-  第二行 標籤（類別與類型併成一個「設備・小量」，2026-12-01 Bernard，桌機同；訂單頁的訂單卡與編輯日期彈窗也是同一套字：設備・小量／設備・大量／空間・個人／空間・團體，2026-12-04；＋組合 chip）與這張單的押金；過期的再一條黃色改日期（左邊距同標籤 10px）；品項＝圖片、名稱／押金上下排、名稱右邊 − 數量 ＋（有框 36px，同設備頁明細面板）。
+  第二行 標籤（類別與類型併成一個「設備・小量」，2026-12-01 Bernard，桌機同；訂單頁的訂單卡與編輯日期彈窗也是同一套字：設備・小量／設備・大量／空間・個人／空間・團體，2026-12-04；＋組合 chip）與這張單的押金；過期的在標籤右邊多一個黃色 chip（見「過期的單整個鎖住」）；品項＝圖片、名稱／押金上下排、名稱右邊 − 數量 ＋（有框 36px，同設備頁明細面板）。
   **品項列上沒有 ✕，往左滑露出刪除鈕**（`CartList` 的 `ItemRow`：原生橫向捲動＋scroll-snap，不寫手勢；桌機照舊 ✕）。
   **左右滑只給品項列**：包住清單的捲動容器要寫 `overflow-x-hidden`——只寫 `overflow-y-auto` 時 x 也會變 auto，裡面有東西凸出去幾 px（撐大點擊範圍的 `after:-inset-1`）整個清單就會跟著左右晃。
   手機預設全部展開（`expandedEquipment`／`expandedSpace` 在手機上記的是「收起來的」）。選取模式下第一行放不下，收掉 › 與借用資訊鈕，點日期＝選取這張單。
@@ -277,9 +281,13 @@ npm test           # vitest 單元測試（timeUtils／gradeUtils／useCart／us
   Profile 的「修改訂單」（`ModifyOrderDialog`）同一套（2026-12-04 Bernard）：組合一列、可借＝最多幾組，小計不再寫「（含…整組算 1 件）」；
   名稱＋小「組合」標籤（高 20＝那行字、text-2xs，不用 28px 的 `CHIP`）＋chevron 是開關，點了在原地展開零件（彈窗裡不再開彈窗），預設收著。按儲存後關掉視窗、跳 toast「已更新訂單」＋復原（把改之前的品項再存一次；中間被別人借走會復原失敗，toast 說明）。
   組合那一列的 − ＋ ✕ 一次動所有零件（`changeSet`；✕＝整組刪掉），零件缺貨時那一列標出來、可以「拆開」（缺貨的零件減到可借數量）；單件那一列的 ✕ 只拿掉單件那幾個。件數（標題、每張單、Header／分頁列徽章）都用 `cartHelpers.cartItemCount(cart, bundles)`，組合一組算 1。
+- **整區都借寫「全部」**（2026-12-06 Bernard，桌機手機同）：清單裡一區的開放格子全借時寫「中庭（全部）」，不一格一格列（`CartList`；訂單明細 `OrderDetail` 本來就這樣）。
+- **訂單頁搜尋＋篩選**（2026-12-06 Bernard，桌機手機同；`ProfilePage` 的 `RentalHistorySection`）：上面那一列＝搜尋框（`SearchBox`，桌機 `w-56`、手機撐滿）＋篩選鈕（同設備頁，有篩選時粉點）＋使用說明，這列捲動時黏住。
+  搜尋比對單號、品項名稱（中英）、日期、使用原因；篩選鈕點了往下彈出選單（`FilterMenu`，2026-12-07 Bernard，原本是下面展開一區灰鈕）：左欄種類／狀態／月份、右欄勾選——都多選，沒選＝全部：種類四種、狀態（卡片上會出現的七種，含待取件、待繳罰款）、月份＝1～12 月、不分年（2026-12-07 Bernard），借用期間碰到其中一個月就列（`timeUtils.monthsTouched`，跨年照算）；重置清掉篩選、不清搜尋。
+  **篩不出東西的選項不給點**（2026-12-07 Bernard）：在搜尋＋另外兩組條件下沒有任何一張單是這個值，那個選項就停用（20%、not-allowed）；同一組裡是「或」，所以算的時候不看自己這組。已經勾著的照樣能取消（`ProfilePage` 的 `reachable`、`FilterMenu` 選項的 `disabled`）。
 - **每張單的表頭黏在清單頂端**（2026-12-03 Bernard，桌機手機同）：日期、標籤、按鈕、過期提示那幾行捲動時黏住，只有下面的品項在捲，捲到下一張單時被推上去（`CartList` 每組最上面包一層 `sticky top-0 bg-black`）。頁面標題「清單 (N)」與選取鈕本來就在捲動區外面、不動。
-- **過期的單整個鎖住**（2026-11-20，Bernard 定，桌機手機都一樣）：日期過期的單只能改日期（黃色那一條的鉛筆）或整張刪掉（選取 → 清除），裡面的品項不能動——
-  品項清單變淡＋`inert`（數量、✕、左滑、點圖放大都不作用，`CartList`），日期／押金／標籤照舊變灰，**展開鈕不變灰**（還能收起展開）。
+- **過期的單整個鎖住**（2026-11-20，Bernard 定，桌機手機都一樣）：日期過期的單只能改日期（標籤右邊的黃色 chip「已過期，重選日期 ✎」，點了開 `DateEditDialog`；2026-12-07 Bernard，原本是標籤下面整條黃色的第三行）或整張刪掉（選取 → 清除），裡面的品項不能動——
+  品項清單變淡＋`inert`（數量、✕、左滑、點圖放大都不作用，`CartList`），日期黃字（2026-12-07 Bernard：比灰字明顯，同日期列的已過期）、押金與標籤照常白字（同日 Bernard：不用跟著變灰），**展開鈕不變灰**（還能收起展開）。
 - **驗證寬度**：手機以 375px 為基準寬度檢查，後台以 1280px 為最窄桌面寬度，橫向都不得出現頁面級卷軸。自動截圖不要登入 `sccdsa` 開 `/admin`：2FA 未綁定時每次載入都會重建未驗證的 factor，後台版面由人工確認。
 
 ## 已知 Tech Debt
@@ -326,7 +334,7 @@ npm test           # vitest 單元測試（timeUtils／gradeUtils／useCart／us
 - **顏色只用 `src/index.css` `@theme` 的 token**（2026-11-01 定，前後台同一套；`--color-*: initial` 已關掉 Tailwind 預設色盤，寫 `text-zinc-400` 會沒效果、build 不擋）：
   黑白＋四階灰 `gray-light`（輔助文字）／`gray-mid`（線、框、佔位）／`gray-dark`（灰鈕、chip、tooltip、選單 hover 底，2026-11-02 加，前後台灰鈕同這個）／`gray-darker`（面板底）；狀態色 `green`／`pink`（品牌粉）／`error`／`yellow`／`orange`／`cyan`，意義表在 token 註解。
   不寫 hex、不寫 `text-[#…]`；inline style 用 `var(--color-xxx)`。透明層只給疊在別的東西上的（表格列 hover、遮罩），只有 `white/10`、`white/50`、`black/80`；鈕／chip 本身的底是「一個東西」，用 `gray-dark` 不用 `white/10`；地圖可借用＝`green/50`。
-  數字徽章一律 `btn.ts` 的 `BADGE`（2026-12-01 Bernard：前後台統一成後台那款 20px、圓角 8px，**純色底、不疊透明度**）：灰鈕上的 gray-mid 白字（選中／hover gray-light 黑字）、購物車白底黑字、未讀粉底黑字。
+  數字徽章一律 `btn.ts` 的 `BADGE`（2026-12-01 Bernard：前後台統一成後台那款 20px、圓角 8px，**純色底、不疊透明度**）：灰鈕上的 gray-mid 白字（選中／hover gray-light 黑字）、購物車白底黑字、未讀粉底黑字。例外：手機底部分頁列蓋在 icon 上的購物車數量（2026-12-06 Bernard 嫌 20px 太大）＝16px 高、10px 字、2px 黑框隔開白色 icon（`BottomNav`，同 Material 3 大徽章）。
   訂單狀態 chip 前後台同一份顏色（`adminUi` 的 `STATUS_META`，已取消＝gray-light 黑字，2026-12-01 對齊後台）。
   有色底的 chip 一律黑字。舊 `css/colors.css` 與 `.text-gray-scale*` 已刪，`hover:text-white` 不用再加 `!`。
 - **頁面外框四邊一樣寬**（2026-11-11 定，前台）：`--gutter`（`css/common.css`，桌機 `max(1.2rem, 2vw)`、手機 1rem〔2026-11-20 從 1.5rem 縮小〕）＝`.container` 左右、Header 的 `mt`、Footer 的 `pb`；頁面 `main` 的上距寫 `pt-[calc(var(--gutter)+4rem)]`（手機 `+3rem`）留給 Header。
@@ -337,24 +345,32 @@ npm test           # vitest 單元測試（timeUtils／gradeUtils／useCart／us
   `leading-none`、用字本身置中、不補 padding：中文墨跡高度是奇數，28px 裡一定差 1px，補了只是從偏上變偏下，2026-12-03 量過）；
   `rounded-xl` 12px＝tooltip（待繳押金 ⓘ）、地圖說明框與覆蓋提示、後台大縮圖（Toast 2026-11-01 改 8px，表格小縮圖 6px 改 8px）；
   `rounded-2xl` 16px＝彈窗（ConfirmDialog／InfoDialog 等 lightbox）與下拉選單、訂單卡片，以及登入頁高 56px 以上的大按鈕／輸入框。
-  **圓框裡的圓框**（2026-12-01 Bernard）：內層貼著外層的角（上、左或下、右只隔外層的 padding）時，內層圓角＝外層圓角 − padding（例：下拉清單 `rounded-2xl` 16px＋`p-1` 4px → 選項與搜尋框 `rounded-xl` 12px）；
-  padding ≥ 外層圓角（例：彈窗 16px 圓角、24px 內距裡的按鈕）時已經不算同心，內層照它自己的圓角等級；內層不在角落（例：標題列下面的縮圖）也一樣。框線 1px 不另外扣。
+  **圓框裡的圓框**（2026-12-01 Bernard）：內層貼著外層的角（上、左或下、右只隔外層的 padding）時，內層圓角＝外層圓角 − padding（例：下拉清單 `rounded-2xl` 16px＋`p-2` 8px → 選項與搜尋框 `rounded-lg` 8px）；
+  padding ≥ 外層圓角（例：彈窗 16px 圓角、24px 內距裡的按鈕）時已經不算同心，內層照它自己的圓角等級；內層不在角落（例：標題列下面的縮圖）也一樣。框線不另外扣。
   2026-12-01 全站掃過，只有後台下拉清單與清單頁過期黃條裡的鉛筆鈕不合，已改；同日下拉清單與後台日期 popover 從 8px 改回 16px（下拉選單那級）。
   黑底上的大線框（Profile 訂單卡、型錄兩張卡、登入頁線框鈕）與彈窗的框（所有 `dialog-box`、通知面板、日期列「已選日期」、營業時間點日期的小視窗）框寬 `border-[1.5px]`（2026-12-01 Bernard：1px 太細）；
-  下拉清單、輸入框、Footer 連結選單、小的線框鈕（`BTN_OUTLINE`）維持 1px。
+  **彈出來的框一律 1.5px**（2026-12-06 Bernard，前後台同）：下拉清單（`Select`，前後台共用）、Footer 連結選單也是，裡面的選項離外框 8px（原本 4px，太擠）；新做的彈出選單照這個。
+  本來就沒有框的彈出（tooltip、現況的浮出卡片這類 gray-dark 底的）不加框，也不畫指向觸發點的小三角形（2026-12-07 Bernard：全站拿掉）。
+  輸入框、小的線框鈕（`BTN_OUTLINE`）維持 1px。
 - **垃圾桶 vs 圓圈 X**（2026-12-04 Bernard 同意）：垃圾桶（`delete`）＝真的刪掉、東西就不見（清單刪品項／「清除」、空間頁清掉選格、後台刪組合／段落／休息日）；取消但留紀錄的用圓圈 X（`cancel`，訂單頁「取消訂單」：訂單變「已取消」、照樣查得到）。新的按鈕照這個選。
 - **對話框按 Enter＝確認**（2026-11-14 定，前後台同）：`ConfirmDialog`／`FormDialog` 內建；自己用 `createPortal` 寫的對話框要接 `hooks/useEnterConfirm(open, onConfirm, canConfirm)`
   （多層對話框只有最上面那個收；選字中、textarea、焦點在按鈕上、下拉清單用掉的 Enter 不搶）。刪除、取消訂單這類收不回來的確認不接（`variant="danger"` 自動排除）。
+- **彈窗的按鈕**（2026-12-07 Bernard，前後台同）：按鈕上面不畫橫線；主要鈕（確認／儲存／送出）＝`btn.ts` 的 `DIALOG_CTA`＋`bg-white`（實心 36px、白底黑字），危險動作（刪除、取消訂單；`ConfirmDialog` 的 `variant="danger"`）＝`bg-error` 黑字；取消照舊灰字、沒有底。
+  兩個動作都要的（「單件加入｜整組加入」）次要的那顆在主要鈕左邊、同尺寸 gray-dark 底白字（`ConfirmDialog` 的 `secondaryText`／`onSecondary`），兩顆實心鈕之間 12px。
+  按鈕離內容、離彈窗底邊各 24px（＝左右內距）。只有一段文字的確認框（`ConfirmDialog` 沒有 children），文字上下距都是 16px（2026-12-07 Bernard：上下寫一樣的數字；原本為了行高留白下距補成 18）。小的彈出框（後台日期區間的「完成」、營業時間點日期的「新增」「刪除整段」）用同一顆鈕。新的彈窗照這個，不要再寫純文字的確認鈕。
 - **彈窗開關都有動畫**（2026-11-29 Bernard，前後台同）：開＝背景淡入、框從 95% 放大，關＝反向。自己用 `createPortal` 寫的彈窗：背景那層 `ref={useDialogExit()}`＋class `dialog-backdrop`、框加 `dialog-box`
   （`hooks/useDialogExit`，動畫在 `css/animations.css`）。關掉時元件已卸載，hook 把最後的畫面複製一份播完再移除，所以父層 `{x && <Dialog/>}` 直接拿掉也有關的動畫、呼叫端不用改。
   Esc 關閉（前台的順便鎖背景捲動）用 `hooks/useEscClose(open, onClose, lockScroll)`，不要再各寫一份 keydown。
-  X 關閉鈕一律 `components/common/CloseButton`（看起來 24px、可點範圍 ::after 撐到 44px）；點圖放大用 `components/common/ImageLightbox`（清單、設備、教室共用，2026-12-01）。
+  X 關閉鈕一律 `components/common/CloseButton`（看起來 24px、可點範圍 ::after 撐到 44px）；點圖放大用 `components/common/ImageLightbox`（清單、設備、教室共用，2026-12-01；2026-12-06 Bernard：圖片最大 960×720、左右至少留 `--gutter` 不貼螢幕邊（寬圖被寬度卡住、高圖被高度卡住，小圖不放大），手機 X 在圖片右上角外面、離圖 12px——放螢幕右上角會疊在透出來的 Header icon 上；桌機 X 固定在同一個位置、不跟著圖片大小跑（2026-12-07 Bernard）：右緣對齊 `--gutter`、高度＝頁面第一行〔返回箭頭那行，同 Toast〕，圖片左右各再讓出 36px 不壓到它）。
 - **Toast 位置**（2026-12-01 Bernard，`css/common.css` 的 `.toast`，前後台同）：桌機在 Header 下面、與頁面第一行內容同高（`top: var(--gutter)+4rem`＝`main` 的上距），右緣對齊 `--gutter`（同 Header 的 icon），從右邊滑進來；
   手機在底部分頁列（62px）上方隔一個 gutter、置中，從下面浮上來（常見的 snackbar 位置）。原本桌機 64px／右 32px、手機上面 16px 蓋住 Header，是舊靜態站沿用下來的。
   2026-12-03 Bernard：桌機改成跟返回箭頭那一行上下置中（`top`＝main 的上距＋12px、`translate: 0 -50%`，字多換行也一樣置中；跟設備／空間頁右上角的搜尋列同一條中線，toast 出來時剛好蓋住它）。
 - **下拉選單一律用 `components/admin/adminUi` 的 `Select`，不寫原生 `<select>`**（2026-11-02 定，前後台同；原生展開的清單改不了樣式）：
   表單用預設（透明底灰框，跟容器底色）、工具列用 `filled`、卡片列裡的小下拉用 `size="xs"`，選項多的加 `searchable`；選項帶一個數字（例：可借幾個）用 `meta`＋`columns` 在清單頂端寫欄位名稱，數字那欄 64px 置中（2026-12-04 Bernard：比寫在名稱後面的括號好讀；修改訂單的「新增設備」＝設備／可借）。表單下拉的清單跟按鈕一樣寬、名稱太長換行；`filled` 與 `xs` 的清單可以比按鈕寬（2026-12-04 Bernard）。
-  不是下拉、但一樣是「點了彈出一串選項」的也照它的樣子：桌機 Footer 右下的連結選單（工作室／專業攝影棚／官網）＝一個框（gray-darker 底、1px 框、16px 圓角、p-1）裝三行，每行 36px 高、12px 圓角、hover white/10，字維持原本的 text-sm（2026-12-04 Bernard，原本三張各自有框的卡片）。
+  不是下拉、但一樣是「點了彈出一串選項」的也照它的樣子：桌機 Footer 右下的連結選單（工作室／專業攝影棚／官網）＝一個框（gray-darker 底、1.5px 框、16px 圓角、p-2）裝三行，每行 36px 高、8px 圓角、hover white/10，字維持原本的 text-sm（2026-12-04 Bernard，原本三張各自有框的卡片）。
+  **篩選一律用 `adminUi` 的 `FilterMenu`**（2026-12-07 Bernard：跟後台的下拉一樣，點了往下彈出；前台訂單頁、設備頁與空間頁教室的手機版）：灰底 filter_alt 方鈕（開著白底黑字、有篩選時粉點），清單外觀同 `Select`；
+  一律多選，勾選框用全站的圓圈（`.custom-checkbox`，Bernard：用我們多選的設計）。只有一組條件＝直接列選項（狀態篩選在名稱前有圖例色塊）；好幾組＝左右兩欄（Bernard 給的參考圖）：左欄組名（icon、選了幾個的徽章，選中 gray-dark 底），點了右欄換成那組的選項，不用點進點出；
+  兩欄 112＋176px，375 寬的手機扣掉兩邊 16px 剛好放得下（中英都量過）。有篩選時左欄最下面（只有一組時在選項下面）多「重置」。桌機設備／空間頁左下角的圖例兼篩選照舊。後台的篩選本來就是 `Select filled`，不動。
 - **前面有 icon 的按鈕／選項，icon 那側 padding 少 4px**（例：`pl-3 pr-4`，參考 ProfilePage 左側選單）：
   Material Symbols 的圖形四周自帶約 2–4px 留白，數值等距看起來會偏寬；同 Material 3 按鈕規格（有 icon 側 16dp、另一側 24dp）。
   補償放在外框 padding，不要用 icon 負邊距。

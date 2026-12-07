@@ -18,6 +18,11 @@ export const BTN_INVERT = 'cursor-pointer enabled:hover:bg-white enabled:hover:t
 export const BTN_OUTLINE = `border border-white text-white ${BTN_INVERT}`
 /** 工具鈕（全選／清除／選取這類 icon＋文字的操作鈕，2026-10-31 定灰底 chip，底色 gray-dark）：接 BTN_INVERT 用；沒 icon 時另加 !pl-3。 */
 export const BTN_TOOL = 'h-9 pl-2 pr-3 rounded-lg bg-gray-dark flex items-center gap-1 text-sm font-normal leading-none whitespace-nowrap text-white'
+/** 彈窗右下的主要鈕（確認／儲存／送出，2026-12-07 Bernard 全站統一）：實心 36px，白底黑字；危險動作（刪除、取消訂單）error 底黑字（有色底一律黑字）。
+ *  底色各處自己給，後面接 BTN（hover 50%、停用 20%）。取消照舊灰字、沒有底；按鈕上面不畫橫線，離內容與彈窗底邊各 24px（＝左右內距）。 */
+export const DIALOG_CTA = 'h-9 px-4 rounded-lg text-black leading-none'
+/** 數量的 − ＋：桌機只有字，手機有框才好按（36px 框、點擊範圍撐到 44px）。清單、整組借的組數共用；後面接 font-english text-sm text-white 與 BTN */
+export const STEP_BOX = 'max-md:relative max-md:w-9 max-md:h-9 max-md:rounded-lg max-md:border max-md:border-white max-md:after:absolute max-md:after:-inset-1'
 /** chip／標籤共用 class（2026-11-01 收斂，前後台同）：28px 高、14px 字（手機 12px）、左右 12px、圓角 8px（CLAUDE.md 圓角三級）。
  *  2026-12-03 Bernard 從 24px 高／12px 字（手機 11）放大：中文 12px 在黑底上太小；28px＝旁邊小按鈕（清單的資訊已填／新增）的高度，一列對齊。
  *  底色與字色各處自己給（有色底黑字、gray-dark 底白字）；前面有 icon 的加 `!pl-2 gap-1`（icon 側少 4px）。

@@ -131,10 +131,18 @@ begin
        or (v_order ->> 'end_date')::date < (v_order ->> 'start_date')::date then
       raise exception '租借日期不正確，請重新選擇';
     end if;
-    -- 過了今天的最後營業時間（19:00）歸還日不能是今天（Bernard 2026-11-14，設備、空間都一樣）：今天已經沒辦法歸還，
-    -- 隔天取件當下就逾期（mark_overdue）。起租日照舊可以是今天。同前端 timeUtils.minEndDate
-    if (now() at time zone 'Asia/Taipei') >= (v_order ->> 'end_date')::date + time '19:00' then
-      raise exception '今天的營業時間已過，歸還日請選明天以後';
+    -- 過了今天的最後營業時間，起租日、歸還日都不能是今天（設備、空間都一樣）：今天已經沒辦法取件、歸還——
+    -- 歸還日 Bernard 2026-11-14（隔天取件當下就逾期，mark_overdue）、起租日 2026-12-07。歸還日不會早於起租日，看起租日就夠。
+    -- 最後營業時間跟著學會的班（2026-12-07 Bernard）：晚班有開 19:00、晚班休息只開午班 13:00、兩班都沒開（週六日、整天公休）今天整天不能借。
+    -- 同前端 timeUtils.minEndDate／periodExpired；班的結束時間同上面雷切機那段，學會改時間要一起改
+    if (v_order ->> 'start_date')::date = v_today
+       and (now() at time zone 'Asia/Taipei')::time >= (case
+         when extract(isodow from v_today) in (6, 7)
+           or exists (select 1 from public.closed_dates c where c.day = v_today and c.shift = 'all') then time '00:00'
+         when not exists (select 1 from public.closed_dates c where c.day = v_today and c.shift = 'evening') then time '19:00'
+         when not exists (select 1 from public.closed_dates c where c.day = v_today and c.shift = 'noon') then time '13:00'
+         else time '00:00' end) then
+      raise exception '今天的營業時間已過，請選明天以後的日期';
     end if;
     if v_is_equip and v_order ->> 'booking_type' = 'mass-personal'
        and (v_order ->> 'start_date')::date < v_today + 3 then

@@ -68,8 +68,10 @@
     --text-2xl: 1.75rem;  /* 28 */
     --text-3xl: 2.5rem;   /* 40 */
   }
-  /* iOS Safari 的輸入框小於 16px 時，聚焦會自動放大整頁 */
+  /* iOS Safari 的輸入框小於 16px 時，聚焦會自動放大整頁；看的是輸入框本身的字級，提示字（placeholder）縮回內文的 14px 不受影響
+     （2026-12-06 Bernard：16px 的提示字比旁邊的字大一號，看起來很大） */
   input, textarea { font-size: 1rem; }
+  input::placeholder, textarea::placeholder { font-size: var(--text-sm); }
 }
 
 /* 基礎樣式 - 必須在這裡定義，因為 @import 必須在最前面 */

@@ -3,7 +3,7 @@
  * 按照租借日期分組顯示購物車項目
  */
 
-import { BTN, BTN_OUTLINE, CHIP, TAP } from '@/components/common/btn'
+import { BTN, BTN_OUTLINE, CHIP, STEP_BOX, TAP } from '@/components/common/btn'
 import React, { useState, useEffect } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import ImageLightbox from '../common/ImageLightbox'
@@ -15,6 +15,7 @@ import BookingDetailsDialog, { type BookingDetailsData } from '../common/Booking
 import DateEditDialog from './DateEditDialog'
 import { useDateGroups, type DateGroup } from './useDateGroups'
 import { formatDate, getBlockArea, getBlockImage, sortBlockIds, readCart, writeCart } from './cartHelpers'
+import { useSpaceBlocks } from '../../services/spaceService'
 import { useAreaName } from '../../services/contentService'
 import { useT } from '../../stores/langStore'
 import Collapse from '../common/Collapse'
@@ -40,8 +41,6 @@ interface CartListProps {
   isTaken?: (item: CartItem) => boolean
 }
 
-// 手機的 − ＋：有框才好按（桌機只有字）
-const STEP_BOX = 'max-md:relative max-md:w-9 max-md:h-9 max-md:rounded-lg max-md:border max-md:border-white max-md:after:absolute max-md:after:-inset-1'
 
 /**
  * 品項列的外框。桌機：✕ 在列的最右邊。手機（swipe）：列上不放 ✕，往左滑露出刪除鈕（2026-11-20 Bernard 定）——
@@ -56,7 +55,8 @@ const ItemRow: React.FC<{
   removeLabel: string
   children: React.ReactNode
 }> = ({ className, swipe, fading, onRemove, removeLabel, children }) => (
-  <div className={`border-b border-gray-mid transition-opacity duration-300 ${fading ? 'opacity-0' : 'opacity-100'} ${swipe ? 'flex overflow-x-auto overflow-y-hidden overscroll-x-contain snap-x snap-mandatory' : ''}`}>
+  // 最後一列不畫底線（2026-12-07 Bernard）：一張單的品項列都是同一層的兄弟，last: 就是這張單的最後一列
+  <div className={`border-b border-gray-mid last:border-b-0 transition-opacity duration-300 ${fading ? 'opacity-0' : 'opacity-100'} ${swipe ? 'flex overflow-x-auto overflow-y-hidden overscroll-x-contain snap-x snap-mandatory' : ''}`}>
     <div className={`grid gap-6 max-md:gap-x-3 max-md:gap-y-1 py-3 items-center ${swipe ? 'w-full shrink-0 snap-start' : ''} ${className}`}>
       {children}
       <button onClick={onRemove} title={removeLabel} aria-label={removeLabel} className={`font-english text-sm text-white max-md:hidden ${TAP} ${BTN}`}>
@@ -85,6 +85,7 @@ const TakenNote: React.FC<{ children: React.ReactNode }> = ({ children }) => (
 
 const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveItem, bookingDetails, onBookingDetailsChange, expiredDateKeys = [], selectedGroups: externalSelectedGroups, onSelectedGroupsChange, selectMode = false, getReserved = () => 0, isTaken = () => false }) => {
   const t = useT()
+  const spaceBlocks = useSpaceBlocks()
   const itemName = useItemName()
   const areaLabel = useAreaName()
   const navigate = useNavigate()
@@ -351,7 +352,6 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
           }
           setSelectedGroups(newSelected)
         }
-        const tone =isExpired ? 'text-gray-mid' : 'text-white'
         const dateText = <>{formatDate(group.startDate)} - {formatDate(group.endDate)} ({getTotalItemCount()})</>
         const depositText = <>NT$ {groupDeposit.toLocaleString()}</>
         const addMore = () => handleAddMore(group.category, group.startDate, group.endDate, bookingType)
@@ -409,7 +409,8 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
 
               {/* 時間。手機 text-sm（14px）；點日期＝照這個日期去加東西（桌機是第二行的「新增」鈕），不能加的時候就只是字。
                   手機選取模式：整組右移 36px 後這一行放不下（日期會折行），所以收掉 › 與借用資訊鈕，點日期改成選取這張單 */}
-              <h3 className={`font-english ${mobile ? 'flex-1 min-w-0 text-sm' : 'text-xl'} ${tone}`}>
+              {/* 過期的日期黃字（同日期列的已過期，2026-12-07 Bernard：比灰字明顯）；押金、標籤照常不變灰 */}
+              <h3 className={`font-english ${mobile ? 'flex-1 min-w-0 text-sm' : 'text-xl'} ${isExpired ? 'text-yellow' : 'text-white'}`}>
                 {mobile && (selectMode || !isAddDisabled) ? (
                   <button onClick={selectMode ? toggleSelect : addMore} className="flex items-center text-left cursor-pointer">
                     <span>{dateText}</span>
@@ -419,7 +420,7 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
               </h3>
 
               {/* 押金（應用上限）；手機在第二行右邊，這裡換成借用資訊鈕 */}
-              {mobile ? !selectMode && detailsBtn : <span className={`font-english text-xl ml-auto ${tone}`}>{depositText}</span>}
+              {mobile ? !selectMode && detailsBtn : <span className={`font-english text-xl ml-auto text-white`}>{depositText}</span>}
 
               {/* Chevron 按鈕 */}
               <button
@@ -447,14 +448,24 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
             {/* 第二行：Tags + 填寫資訊按鈕 + Add 按鈕；手機：Tags + 這張單的押金 */}
             <div className="flex flex-wrap items-center gap-3 py-4 max-md:gap-2 max-md:py-2">
               {/* 類別＋租借類型併成一個標籤：設備・小量／空間・團體（2026-12-01 Bernard，原本兩個；分隔號同送出確認視窗） */}
-              <span className={`${CHIP} bg-gray-dark ${isExpired ? 'text-gray-light' : 'text-white'}`}>
+              <span className={`${CHIP} bg-gray-dark text-white`}>
                 {t(`${categoryLabel.en} · ${bookingTypeLabel.en}`, `${categoryLabel.zh}・${bookingTypeLabel.zh}`)}
               </span>
+              {/* 過期：標籤右邊一個黃色 chip，點了改日期（2026-12-07 Bernard：原本是標籤下面整條黃色的第三行，太搶） */}
+              {isExpired && (
+                <button
+                  onClick={() => handleEditDate(group.startDate, group.endDate, dateKey, group.category, bookingType)}
+                  className={`${CHIP} !pr-2 gap-1 bg-yellow text-black ${BTN}`}
+                >
+                  {t('Dates expired', '已過期，重選日期')}
+                  <span className="material-symbols-outlined" style={{ fontSize: '18px' }} aria-hidden="true">edit</span>
+                </button>
+              )}
 
               {/* 靠右：桌機是操作按鈕（借用資訊、新增），手機是這張單的押金 */}
               <div className="ml-auto flex items-center gap-3">
                 {mobile ? (
-                  <span className={`font-english text-sm ${tone}`}>{depositText}</span>
+                  <span className={`font-english text-sm text-white`}>{depositText}</span>
                 ) : (
                   <>
                     {detailsBtn}
@@ -471,20 +482,6 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
               </div>
             </div>
 
-            {/* 第三行：過期提示 + 鉛筆改日期（僅過期時顯示）。手機：左邊距同標籤（10px）、跟標籤那一行拉開到 16px */}
-            {isExpired && (
-              <div className="flex items-center justify-between py-1 pl-4 pr-1 mb-4 bg-yellow rounded-lg max-md:pl-2.5 max-md:mt-2">
-                <span className="text-xs text-black">{t('Dates expired, please reselect', '日期已過期，請重新選擇')}</span>
-                <button
-                  onClick={() => handleEditDate(group.startDate, group.endDate, dateKey, group.category, bookingType)}
-                  aria-label={t('Edit Date', '編輯日期')}
-                  title={t('Edit Date', '編輯日期')}
-                  className={`relative flex items-center justify-center w-8 h-8 rounded text-black after:absolute after:-inset-1.5 ${BTN}`}
-                >
-                  <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>edit</span>
-                </button>
-              </div>
-            )}
             </div>
 
             {/* 項目列表 - 展開時往下滑開。日期已過期：整個清單鎖住、變淡（2026-11-20 Bernard：過期的單只能改日期或整張刪掉，
@@ -525,6 +522,9 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
                       const blockIds = sortBlockIds(blocks.map(b => b.id))
                       const totalDeposit = blocks.reduce((sum, b) => sum + b.deposit, 0)
                       const areaGroupKey = `${area}_${blockIds.join('_')}`
+                      // 整區都借（這區開放的格子全在清單裡）＝寫「全部」，不一格一格列（2026-12-06 Bernard，同訂單明細 OrderDetail）
+                      const areaIds = Object.keys(spaceBlocks).filter(id => getBlockArea(id) === area)
+                      const whole = areaIds.length > 0 && areaIds.every(id => blockIds.includes(id))
 
                       // 檢查是否有任何區塊正在被刪除
                       const isRemoving = blocks.some(b => removingItems.has(`${b.id}_${group.startDate}_${group.endDate}`))
@@ -556,7 +556,7 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
                           {/* 名稱（區域 + 所有編號） */}
                           <div>
                             <div className="text-sm text-white">
-                              {areaName}{t(' (', '（')}<span className="font-english">{blockIds.join(t(', ', '、'))}</span>{t(')', '）')}
+                              {areaName}{t(' (', '（')}{whole ? t('All', '全部') : <span className="font-english">{blockIds.join(t(', ', '、'))}</span>}{t(')', '）')}
                             </div>
                             {takenIds.length > 0 && (
                               <TakenNote>

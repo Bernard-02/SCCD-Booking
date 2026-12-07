@@ -32,6 +32,8 @@ import OrderDetail, { type Receipt } from '../components/profile/OrderDetail'
 import { useT } from '../stores/langStore'
 import { useMedia } from '../hooks/useIsMobile'
 import { useGuideDocUrl } from '../services/contentService'
+import { fetchClosedDates, fetchDutySlots } from '../services/ordersService'
+import { dateTimeLabel, lastPayTime, pendingDeadline } from '../utils/timeUtils'
 
 // 解析 groupKey（格式："equipment_<start>_<end>" 或 "space_<start>_<end>"）
 // 日期僅含連字號不含底線，故第一個底線後即為 start，最後一個底線後即為 end
@@ -48,10 +50,13 @@ const StatusCircle = ({ done }: { done: boolean }) => (
   </span>
 )
 
-// 送不出去的原因（黃字＋info）：過期、缺貨這類，有才顯示
+// 送不出去的原因（黃字＋info）：過期、缺貨這類，有才顯示。icon 大小、到字的距離同下面的送出條件（Check），
+// 字會換行，所以 icon 放在一行高（1lh）的框裡置中＝對齊第一行（2026-12-07 Bernard：原本 24px、間距 8px，跟下面的圈沒對齊）
 const Warn = ({ children }: { children: ReactNode }) => (
-  <div className="flex items-start gap-2 text-xs text-yellow">
-    <span className="material-symbols-outlined" style={{ marginTop: '2px' }}>info</span>
+  <div className="flex items-start gap-1.25 text-xs text-yellow">
+    <span className="flex items-center h-[1lh] shrink-0">
+      <span className="material-symbols-outlined" style={{ fontSize: '20px' }} aria-hidden="true">info</span>
+    </span>
     <span className="flex-1">{children}</span>
   </div>
 )
@@ -312,9 +317,14 @@ const RentalListPage = () => {
   const [reviewOpen, setReviewOpen] = useState(false)
   const [reviewCards, setReviewCards] = useState<ReadonlySet<string>>(new Set()) // 確認視窗裡展開的單（可以同時開好幾張）
   const [submitting, setSubmitting] = useState(false)
+  // 確認視窗寫實際能繳押金的最後時間點（期限前最後一班值班結束，2026-12-07 Bernard）：半夜、週五凌晨送的單，24 工作時的期限落在沒人值班的時候
+  const [payBy, setPayBy] = useState<Date | null>(null) // null＝沒排班，退回「24 小時內」
   // 打開確認視窗時預設展開第一張單（2026-12-01 Bernard）
-  const openReview = () => {
+  const openReview = async () => {
     setReviewCards(new Set(depositGroups.slice(0, 1).map(g => g.key)))
+    const [closed, duties] = await Promise.all([fetchClosedDates(), fetchDutySlots()])
+    const now = new Date().toISOString()
+    setPayBy(lastPayTime(now, pendingDeadline(now, closed), duties, closed))
     setReviewOpen(true)
   }
 
@@ -328,7 +338,7 @@ const RentalListPage = () => {
       return
     }
     if (!currentUser?.phone) setPhoneOpen(true)
-    else openReview()
+    else void openReview()
   }
 
   const handleSavePhone = async (phone: string) => {
@@ -336,7 +346,7 @@ const RentalListPage = () => {
     if (!res.ok) return { ok: false }
     updateUser({ phone })
     setPhoneOpen(false)
-    openReview()
+    void openReview()
     return { ok: true }
   }
 
@@ -356,10 +366,11 @@ const RentalListPage = () => {
   const title = <h1 className="font-english text-white text-xl max-lg:text-md">{t('Cart', '清單')} ({totalUniqueItems})</h1>
   // 選取 → 進入選取模式（各組左側出現圓圈），按鈕變清除；取消退出。
   // 桌機兩顆並排在標題右邊；lg 以下在底部那一條：平常「選取」在左下角，選取模式變成左「取消」、右「清除」
+  // 底部那一條跟右邊的送出鈕同高 44（2026-12-06 Bernard：同一排大小要一致；桌機標題旁照舊 36）
   const cancelBtn = selectMode && (
     <button
       onClick={exitSelectMode}
-      className={`${BTN_TOOL} ${BTN_INVERT}`}
+      className={`${BTN_TOOL} max-lg:h-11 ${BTN_INVERT}`}
     >
       <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>undo</span>
       {t('Cancel', '取消')}
@@ -369,7 +380,7 @@ const RentalListPage = () => {
     <button
       onClick={selectMode ? handleClearAll : () => setSelectMode(true)}
       disabled={selectMode ? selectedGroups.size === 0 : cart.length === 0}
-      className={`${BTN_TOOL} ${selectMode ? '' : '!pl-3'} ${BTN_INVERT}`}
+      className={`${BTN_TOOL} max-lg:h-11 ${selectMode ? '' : '!pl-3'} ${BTN_INVERT}`}
     >
       {selectMode && <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>delete</span>}
       {selectMode ? t('Clear', '清除') : t('Select', '選取')}
@@ -647,11 +658,10 @@ const RentalListPage = () => {
         confirmDisabled={compact && !agreedToTerms}
         title="確認送出"
         titleEn="Confirm booking"
-        message={`請再確認一次要借的東西。${depositGroups.length > 1 ? '設備、空間會分成兩張訂單。' : ''}送出後請在 24 小時內到系學會繳押金。`}
-        messageEn={`Please check what you’re borrowing once more.${depositGroups.length > 1 ? ' Equipment and space will be two separate orders.' : ''} After submitting, pay the deposit at the SA within 24 hrs.`}
+        message={`請再確認一次要借的東西。${depositGroups.length > 1 ? '設備、空間會分成兩張訂單。' : ''}送出後請在 ${payBy ? `${dateTimeLabel(payBy)} 前` : '24 小時內'}到系學會繳押金。`}
+        messageEn={`Please check what you’re borrowing once more.${depositGroups.length > 1 ? ' Equipment and space will be two separate orders.' : ''} After submitting, pay the deposit at the SA ${payBy ? `by ${dateTimeLabel(payBy)}` : 'within 24 hrs'}.`}
         confirmText="Confirm"
         confirmTextZh="確認租借"
-        solidConfirm
         wide
         onConfirm={() => void handleSubmit()}
         onCancel={() => setReviewOpen(false)}

@@ -4,7 +4,7 @@
  * 可借數量＝庫存 − 該時段佔用＋本單原有數量；規則最終由 server 端 modify_my_order 把關。
  */
 
-import { BTN } from '@/components/common/btn'
+import { BTN, DIALOG_CTA } from '@/components/common/btn'
 import React, { useEffect, useState } from 'react'
 import Collapse from '../common/Collapse'
 import { useDialogExit } from '@/hooks/useDialogExit'
@@ -402,9 +402,7 @@ const ModifyOrderDialog: React.FC<Props> = ({
             <p className="mt-3 text-2xs text-error">{error}</p>
           )}
 
-          <div className="border-t border-gray-mid my-4"></div>
-
-          <div className="flex justify-end gap-6">
+          <div className="mt-6 flex justify-end items-center gap-6">
             <button onClick={onCancel} className={`text-gray-light ${BTN}`}>
               <span className="font-english text-xs">
                 {t('Cancel', '取消')}
@@ -413,7 +411,7 @@ const ModifyOrderDialog: React.FC<Props> = ({
             <button
               onClick={handleSave}
               disabled={!canSave}
-              className={`text-white ${BTN}`}
+              className={`${DIALOG_CTA} bg-white ${BTN}`}
             >
               <span className="font-english text-xs">
                 {t(busy ? 'Saving…' : 'Save', '儲存')}

@@ -4,7 +4,7 @@
  * 改狀態語彙時兩邊要一起動。
  */
 
-import { BADGE, BTN, BTN_INVERT, BTN_OUTLINE, CHIP } from '@/components/common/btn'
+import { BADGE, BTN, BTN_INVERT, BTN_OUTLINE, BTN_TOOL, CHIP, DIALOG_CTA } from '@/components/common/btn'
 import { NAV_HOVER } from '@/components/common/navItem'
 import CloseButton from '../common/CloseButton'
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
@@ -167,7 +167,7 @@ export const SearchBox: React.FC<{ value: string; onChange: (v: string) => void;
   </label>
 )
 /** 搜尋框的樣子（SearchBox 與 Select 的 searchable 共用，2026-12-04 統一）：灰底，hover／focus＝白底黑字、icon 黑、佔位字 gray-mid、反白黑底白字。
- *  label 要加 group（icon 跟著輸入框變色）；圓角各自給（下拉清單裡的是圓框裡的圓框 rounded-xl） */
+ *  label 要加 group（icon 跟著輸入框變色）；圓角各自給（下拉清單裡的是圓框裡的圓框 rounded-lg） */
 const SEARCH_ICON = 'material-symbols-outlined absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none text-gray-light group-hover:text-black group-focus-within:text-black'
 const SEARCH_INPUT = 'h-9 w-full pl-9 pr-3 bg-gray-dark text-xs text-white placeholder:text-gray-light hover:bg-white hover:text-black hover:placeholder:text-gray-mid focus:bg-white focus:text-black focus:placeholder:text-gray-mid selection:bg-black selection:text-white [&::-webkit-search-cancel-button:hover]:bg-black outline-none font-chinese'
 
@@ -295,7 +295,7 @@ export const SelectControls: React.FC<{
 
 /**
  * 表單對話框殼（新增／修改設備、組合等）：樣式同 OrderActionDialog／OrderInfoDialog——
- * 黑底白字 16px 圓角、標題＋內容＋底線＋右下「取消／確定」。Esc／點外面＝取消、Enter＝確定。
+ * 黑底白字 16px 圓角、標題＋內容＋右下「取消／確定」（確定＝實心鈕 DIALOG_CTA，上面不畫線）。Esc／點外面＝取消、Enter＝確定。
  */
 export const FormDialog: React.FC<{
   title: string
@@ -329,14 +329,13 @@ export const FormDialog: React.FC<{
           <h2 className="text-sm text-white font-normal">{title}</h2>
           {subtitle && <p className="text-xs text-gray-light mt-1">{subtitle}</p>}
         </div>
-        <div className="px-6 py-5 flex flex-col gap-4">{children}</div>
-        <div className="px-6"><div className="border-t border-gray-mid" /></div>
-        <div className="px-6 py-4 flex justify-end gap-6 text-xs">
+        <div className="px-6 pt-5 pb-6 flex flex-col gap-4">{children}</div>
+        <div className="px-6 pb-6 flex justify-end items-center gap-6 text-xs">
           <button onClick={onCancel} className={`text-gray-light ${BTN}`}>取消</button>
           <button
             onClick={() => ok && onConfirm()}
             disabled={!ok}
-            className={`text-white ${BTN}`}
+            className={`${DIALOG_CTA} bg-white ${BTN}`}
           >
             {busy ? '處理中…' : confirmZh}
           </button>
@@ -367,6 +366,26 @@ export const Field: React.FC<{ zh: string; required?: boolean; children: React.R
  * searchable＝清單第一列是搜尋框（選項多的時候，如組合的「加入設備」）：展開即聚焦、打字過濾 label／group、
  * 第一個符合的自動選到（Enter 即選）；↑↓／Enter／Esc 在搜尋框裡照常，空白鍵留給輸入。
  */
+/** 彈出清單（Select、FilterMenu）：點外面、捲動（清單本身除外）、縮放視窗 → 收起 */
+function useDismiss(open: boolean, btnRef: React.RefObject<HTMLElement>, menuRef: React.RefObject<HTMLElement>, close: () => void) {
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as Node
+      if (!menuRef.current?.contains(t) && !btnRef.current?.contains(t)) close()
+    }
+    const onScroll = (e: Event) => { if (!menuRef.current?.contains(e.target as Node)) close() }
+    document.addEventListener('mousedown', onDown)
+    window.addEventListener('scroll', onScroll, true)
+    window.addEventListener('resize', close)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      window.removeEventListener('scroll', onScroll, true)
+      window.removeEventListener('resize', close)
+    }
+  }, [open])
+}
+
 /** meta＝選項右邊的灰字欄（例：可借數量），配 Select 的 columns 在清單頂端寫欄位名稱（2026-12-04 Bernard：比寫在名稱後面的括號好讀） */
 export interface SelectOption<V> { value: V; label: React.ReactNode; disabled?: boolean; group?: string; meta?: React.ReactNode }
 
@@ -442,23 +461,7 @@ export function Select<V extends string | number>({
     setPos(p => ({ ...p, left: undefined, right }))
   }, [open])
 
-  // 點外面、捲動（清單本身除外）、縮放視窗 → 收起
-  useEffect(() => {
-    if (!open) return
-    const inside = (t: EventTarget | null) =>
-      !!t && (!!menuRef.current?.contains(t as Node) || !!btnRef.current?.contains(t as Node))
-    const onDown = (e: MouseEvent) => { if (!inside(e.target)) setOpen(false) }
-    const onScroll = (e: Event) => { if (!menuRef.current?.contains(e.target as Node)) setOpen(false) }
-    const onResize = () => setOpen(false)
-    document.addEventListener('mousedown', onDown)
-    window.addEventListener('scroll', onScroll, true)
-    window.addEventListener('resize', onResize)
-    return () => {
-      document.removeEventListener('mousedown', onDown)
-      window.removeEventListener('scroll', onScroll, true)
-      window.removeEventListener('resize', onResize)
-    }
-  }, [open])
+  useDismiss(open, btnRef, menuRef, () => setOpen(false))
 
   // 鍵盤移動時讓選到的項目留在清單可視範圍
   useEffect(() => {
@@ -528,8 +531,9 @@ export function Select<V extends string | number>({
           id={listId}
           role="listbox"
           style={pos}
-          // 外框 16px（下拉選單＝彈窗那級，2026-12-01）；裡面的選項與搜尋框 12px＝外框 16px − 內距 4px（圓框裡的圓框，CLAUDE.md 圓角規則）
-          className={`fixed z-[10000] max-h-80 overflow-y-auto p-1 ${searchable || columns ? 'pt-0' : ''} bg-gray-darker border border-gray-mid rounded-2xl text-xs`}
+          // 外框 16px（下拉選單＝彈窗那級，2026-12-01）、框 1.5px＝彈窗（2026-12-06 Bernard）；內距 8px（同日從 4px 加大），
+          // 裡面的選項與搜尋框 8px＝外框 16px − 內距 8px（圓框裡的圓框，CLAUDE.md 圓角規則）
+          className={`fixed z-[10000] max-h-80 overflow-y-auto p-2 ${searchable || columns ? 'pt-0' : ''} bg-gray-darker border-[1.5px] border-gray-mid rounded-2xl text-xs`}
         >
           {/* 欄位名稱：同搜尋框釘在上面（有搜尋框就接在它下面）；右邊那欄與選項的 meta 同寬 64、置中（2026-12-04 Bernard：數字對中間，不靠右；右緣扣掉打勾 16＋間距 8） */}
           {columns && !searchable && (
@@ -538,9 +542,9 @@ export function Select<V extends string | number>({
             </li>
           )}
           {searchable && (
-            // sticky：清單捲動時搜尋框留在頂端。清單的上內距改由這列的 pt-1 補（清單 pt-0），列才從 0 開始、
+            // sticky：清單捲動時搜尋框留在頂端。清單的上內距改由這列的 pt-2 補（清單 pt-0），列才從 0 開始、
             // 底色蓋得住捲過去的選項（sticky 用負邊距會留縫）；pb-1 與下方選項隔開（有欄位名稱時名稱列再補 pb-1：名稱上下都離 8px，2026-12-04 Bernard）。外觀同 SearchBox；空白鍵不交給 onKeyDown（那會當成選取）
-            <li role="presentation" className="sticky top-0 z-10 bg-gray-darker pt-1 pb-1">
+            <li role="presentation" className="sticky top-0 z-10 bg-gray-darker pt-2 pb-1">
               <label className="group relative block">
                 <span className={SEARCH_ICON} style={{ fontSize: '20px' }} aria-hidden="true">search</span>
                 <input
@@ -552,7 +556,7 @@ export function Select<V extends string | number>({
                   placeholder={searchPlaceholder}
                   aria-controls={listId}
                   aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
-                  className={`${SEARCH_INPUT} rounded-xl`}
+                  className={`${SEARCH_INPUT} rounded-lg`}
                 />
               </label>
               {columns && (
@@ -579,7 +583,7 @@ export function Select<V extends string | number>({
                 onMouseEnter={() => !o.disabled && setActive(i)}
                 onMouseDown={e => e.preventDefault()} // 不搶走觸發鈕的焦點
                 onClick={() => choose(o)}
-                className={`flex items-center justify-between gap-6 pl-3 pr-2 py-2 rounded-xl whitespace-nowrap ${
+                className={`flex items-center justify-between gap-6 pl-3 pr-2 py-2 rounded-lg whitespace-nowrap ${
                   o.disabled ? 'text-white opacity-20 cursor-not-allowed' : 'text-white cursor-pointer'
                 } ${i === active ? 'bg-white/10' : ''}`}
               >
@@ -596,6 +600,133 @@ export function Select<V extends string | number>({
             </React.Fragment>
           ))}
         </ul>,
+        document.body
+      )}
+    </>
+  )
+}
+
+/** FilterMenu 的一組條件（都是多選）。selected 空的＝不篩（全部） */
+export interface FilterGroup {
+  key: string
+  label: React.ReactNode
+  icon?: string
+  /** swatch＝選項前面的圖例色塊（例：bg-green），狀態篩選兼圖例時用；
+   *  disabled＝勾了也篩不出東西（清單裡沒有這個值），不給點——已經勾著的照樣能取消 */
+  options: { value: string; label: React.ReactNode; swatch?: string; disabled?: boolean }[]
+  selected: ReadonlySet<string>
+  onToggle: (value: string) => void
+}
+
+/**
+ * 篩選鈕＋彈出選單（前台訂單頁、設備／空間頁手機版的狀態篩選；2026-12-07 Bernard：跟後台的下拉一樣，點了往下彈出）。
+ * 觸發鈕＝灰底 filter_alt 方鈕（展開白底黑字，有篩選時右上粉點）；清單外觀同 Select（portal＋fixed、對齊按鈕右緣、點外面／捲動收起）。
+ * 可多選，勾選框用全站的圓圈（.custom-checkbox，Bernard：用我們多選的設計）。
+ * 只有一組＝直接列選項；好幾組＝左右兩欄（Bernard 給的參考圖）：左欄組名（icon、選了幾個），點了右欄換成那組的選項，不用點進點出。
+ * 有篩選時左欄最下面（只有一組時在選項下面）多一列「重置」。
+ */
+export function FilterMenu({ groups, onReset, resetText = '重置', className = '', 'aria-label': ariaLabel }: {
+  groups: FilterGroup[]
+  onReset: () => void
+  resetText?: React.ReactNode
+  className?: string
+  'aria-label'?: string
+}) {
+  const [open, setOpen] = useState(false)
+  const [active, setActive] = useState(groups[0].key) // 右欄現在列的那一組
+  const [pos, setPos] = useState({ top: 0, right: 0, listMax: 0 })
+  const btnRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const filtering = groups.some(g => g.selected.size > 0)
+  const group = groups.find(g => g.key === active) ?? groups[0]
+  const close = () => setOpen(false)
+  useDismiss(open, btnRef, menuRef, close)
+
+  const toggle = () => {
+    if (open) return close()
+    const r = btnRef.current!.getBoundingClientRect()
+    // 篩選鈕都在頁面上方，一律往下開；太矮的畫面選項那欄自己捲（高度上限直接給那欄：只給外框 max-height，flex 裡的欄不會縮、會凸出框外）。
+    // 離視窗底 16px，扣掉外框內距 16＋框線 3
+    setPos({ top: r.bottom + 4, right: document.documentElement.clientWidth - r.right, listMax: window.innerHeight - r.bottom - 4 - 16 - 19 })
+    setOpen(true)
+  }
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Escape' && open) { e.preventDefault(); e.stopPropagation(); close(); btnRef.current?.focus() }
+  }
+  // 一列 36px（同 Select 的選項；shrink-0：畫面矮時那欄捲動，列不要被擠扁）；間距、字色、hover 各列自己給
+  const ROW = 'w-full h-9 shrink-0 flex items-center rounded-lg text-left leading-none whitespace-nowrap cursor-pointer'
+  const icon = (name: string, cls = '') => (
+    <span className={`material-symbols-outlined shrink-0 ${cls}`} style={{ fontSize: '20px' }} aria-hidden="true">{name}</span>
+  )
+  const reset = filtering && (
+    <button type="button" onClick={onReset} className={`${ROW} gap-2 pl-2 pr-3 text-gray-light hover:bg-white/10`}>
+      {icon('refresh')}{resetText}
+    </button>
+  )
+  // 選項：圓圈勾選框＋（圖例色塊）＋名稱，整列可點（label 包 input，鍵盤空白鍵勾選照常）
+  // 不能勾的整列 20%、not-allowed、不加 hover（同全站停用）；框本身的 20%（css/common.css 的 :disabled，沒分層、class 蓋不過）
+  // 用 inline 拿掉，交給整列，不要疊兩次
+  const options = group.options.map(o => {
+    const on = group.selected.has(o.value), off = o.disabled && !on
+    return (
+    <label key={o.value} className={`${ROW} gap-3 px-2 text-white ${off ? 'opacity-20 !cursor-not-allowed' : 'hover:bg-white/10'}`}>
+      <input type="checkbox" className="custom-checkbox" style={off ? { opacity: 1 } : undefined} checked={on} disabled={off} onChange={() => group.onToggle(o.value)} />
+      <span className="flex items-center gap-2 min-w-0">
+        {o.swatch && <span className={`w-3 h-3 shrink-0 ${o.swatch}`} />}
+        <span className="min-w-0 truncate leading-normal">{o.label}</span>
+      </span>
+    </label>
+    )
+  })
+
+  return (
+    <>
+      <button
+        ref={btnRef}
+        type="button"
+        onClick={toggle}
+        onKeyDown={onKeyDown}
+        aria-expanded={open}
+        aria-label={ariaLabel}
+        title={ariaLabel}
+        className={`relative ${BTN_TOOL} !px-2 ${open ? '!bg-white !text-black cursor-pointer' : BTN_INVERT} ${className}`}
+      >
+        {icon('filter_alt')}
+        {!open && filtering && <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-pink" />}
+      </button>
+      {open && createPortal(
+        // 外框同 Select 的清單：gray-darker、1.5px 框、16px 圓角、內距 8px、裡面 8px 圓角。
+        // 兩欄時 112＋176：375 寬的手機扣掉兩邊 16px 剛好放得下（英文的組名、選項也量過）
+        <div
+          ref={menuRef}
+          style={{ top: pos.top, right: pos.right }}
+          onKeyDown={onKeyDown}
+          className={`fixed z-[10000] flex p-2 bg-gray-darker border-[1.5px] border-gray-mid rounded-2xl text-xs ${groups.length > 1 ? '' : 'w-60'}`}
+        >
+          {groups.length > 1 && (
+            // 左欄：選中的那組 gray-dark 底；沒選中的 hover＝選中的樣子
+            <div className="w-28 shrink-0 flex flex-col pr-2 mr-2 border-r border-gray-mid">
+              {groups.map(g => (
+                <button
+                  key={g.key}
+                  type="button"
+                  aria-pressed={g.key === group.key}
+                  onClick={() => setActive(g.key)}
+                  className={`${ROW} gap-2 pl-2 pr-1.5 text-white ${g.key === group.key ? 'bg-gray-dark' : 'hover:bg-gray-dark'}`}
+                >
+                  {g.icon && icon(g.icon, 'text-gray-light')}
+                  <span className="flex-1">{g.label}</span>
+                  {g.selected.size > 0 && <span className={`${BADGE} bg-gray-mid text-white`}>{g.selected.size}</span>}
+                </button>
+              ))}
+              <div className="mt-auto">{reset}</div>
+            </div>
+          )}
+          <div style={{ maxHeight: pos.listMax }} className={`flex flex-col min-w-0 overflow-y-auto ${groups.length > 1 ? 'w-44' : 'flex-1'}`}>
+            {options}
+            {groups.length === 1 && reset}
+          </div>
+        </div>,
         document.body
       )}
     </>
@@ -714,12 +845,12 @@ export const DateRangePicker: React.FC<{
             minSelectableDate={FAR_PAST}
             maxDays={36500}
           />
-          <div className="mt-3 flex justify-end gap-6 text-xs font-chinese">
+          <div className="mt-3 flex justify-end items-center gap-6 text-xs font-chinese">
             <button
               onClick={() => onChange({ from: '', to: '' })}
               className={`text-gray-light ${BTN}`}
             >清除</button>
-            <button onClick={() => setOpen(false)} className={`text-white ${BTN}`}>完成</button>
+            <button onClick={() => setOpen(false)} className={`${DIALOG_CTA} bg-white ${BTN}`}>完成</button>
           </div>
         </div>
       )}

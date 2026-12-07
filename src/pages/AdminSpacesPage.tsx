@@ -348,7 +348,7 @@ const AdminSpacesPage: React.FC = () => {
           value={status}
           onChange={setStatus}
           options={[{ value: 'all', label: '全部狀態' }, { value: 'active', label: '開放中' }, { value: 'inactive', label: '已關閉' }]}
-          icon="filter_list"
+          icon="filter_alt"
           filled
           className="font-chinese"
         />

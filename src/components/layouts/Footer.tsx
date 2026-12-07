@@ -196,10 +196,10 @@ const Footer: React.FC = () => {
               <span className="material-symbols-outlined text-md">link</span>
             </button>
 
-            {/* 一個框裝三行連結，樣子同下拉選單（adminUi 的 Select：gray-darker 底、1px 框、16px 圓角、p-1；選項 12px 圓角、hover white/10；2026-12-04 Bernard，原本三張各自有框的卡片）。
+            {/* 一個框裝三行連結，樣子同下拉選單（adminUi 的 Select：gray-darker 底、1.5px 框、16px 圓角、p-2；選項 8px 圓角、hover white/10；2026-12-04 Bernard，原本三張各自有框的卡片）。
                 選項兩邊都是 icon，左右各 8px；固定 36px 高（同 Select 的選項）＋leading-none，用字本身置中 */}
             {linksMenuOpen && (
-              <div className="absolute bottom-full right-0 mb-4 min-w-[240px] p-1 bg-gray-darker border border-gray-mid rounded-2xl" style={{ zIndex: 1000 }}>
+              <div className="absolute bottom-full right-0 mb-4 min-w-[240px] p-2 bg-gray-darker border-[1.5px] border-gray-mid rounded-2xl" style={{ zIndex: 1000 }}>
                 {EXTERNAL_LINKS.map(({ en, zh, icon, href }) => (
                   <a
                     key={href}
@@ -207,7 +207,7 @@ const Footer: React.FC = () => {
                     target="_blank"
                     rel="noopener noreferrer"
                     onClick={() => setLinksMenuOpen(false)}
-                    className="flex items-center gap-3 h-9 px-2 rounded-xl text-white text-sm leading-none hover:bg-white/10 whitespace-nowrap no-underline"
+                    className="flex items-center gap-3 h-9 px-2 rounded-lg text-white text-sm leading-none hover:bg-white/10 whitespace-nowrap no-underline"
                   >
                     <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>{icon}</span>
                     <span className="flex-1">{t(en, zh)}</span>

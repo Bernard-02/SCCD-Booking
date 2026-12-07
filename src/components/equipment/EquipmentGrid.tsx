@@ -5,7 +5,8 @@
  * 點卡片（或右邊的加入鈕）從下往上滑出明細面板，在那裡看其餘欄位、選數量、加入清單（2026-11-19）。
  */
 
-import { BTN, BTN_OUTLINE, CHIP, TAP } from '@/components/common/btn'
+import { BTN, BTN_OUTLINE, CHIP, STEP_BOX, TAP } from '@/components/common/btn'
+import Collapse from '../common/Collapse'
 import ImageLightbox from '../common/ImageLightbox'
 import React, { useState, useEffect, useMemo, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -312,7 +313,8 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
   // ---- 設備組合 ----
   // 組合那一列（bundleRows，宣告在上面篩選邏輯之前）數量＝要再加幾組，系統自動配好零件
   // 單個加入組合內的設備、加入後還湊不成組時，彈窗問要不要整組借
-  const [bundleOffer, setBundleOffer] = useState<{ item: Equipment; quantity: number; bundle: Bundle; sets: number; maxSets: number } | null>(null)
+  // sets＝''：組數清空、正在打字；open＝組合卡片展開零件
+  const [bundleOffer, setBundleOffer] = useState<{ item: Equipment; quantity: number; bundle: Bundle; sets: number | ''; maxSets: number; open?: boolean } | null>(null)
   // 組合模式表格「內容」那一欄的 ⓘ：點了看一組有哪些零件（2026-12-04 Bernard：原本列在名稱下面）
   const [partsBundle, setPartsBundle] = useState<Bundle | null>(null)
   // 表格欄寬：組合模式在名稱後面多一欄「內容」，40px 同收藏欄（再寬名稱欄在 1280 的桌機會被擠到斷行）
@@ -434,7 +436,7 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
     if (!bundleOffer) return
     const { bundle, sets, item } = bundleOffer
     setBundleOffer(null)
-    addSets(bundle, sets, item.id)
+    addSets(bundle, sets || 1, item.id)
   }
 
   // 加入購物車
@@ -690,7 +692,7 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
         <Toast message={toastMessage} type={toastType} onClose={() => setToastMessage(null)} />
       )}
 
-      {/* 整組借的提示：確認＝整組加入（自動補齊零件）、文字鈕＝只加這件、取消＝都不加 */}
+      {/* 整組借的提示：確認＝整組加入（自動補齊零件）、單件加入＝只加這件、取消＝都不加 */}
       {/* 部分時段：選一段再加入（設備日期改成那段） */}
       {partialItem && (
         <PartialDialog
@@ -747,47 +749,75 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
           </ul>
         )}
       </ConfirmDialog>
+      {/* 2026-12-07 Bernard：說明文字＋零件清單換成一張組合卡片（押金／組、可借幾組露在外面，點了展開零件）；
+          「只加入…×1」連結改成整組加入左邊的「單件加入」鈕；組數同清單：桌機 − ＋ 只有字、數字可以打 */}
       {bundleOffer && (() => {
-        const { item, quantity, bundle, sets, maxSets } = bundleOffer
-        const step = (d: number) => setBundleOffer({ ...bundleOffer, sets: Math.min(maxSets, Math.max(1, sets + d)) })
-        const stepCls = `w-7 h-7 flex items-center justify-center rounded-lg text-xs ${BTN_OUTLINE}`
+        const { item, quantity, bundle, sets, maxSets, open } = bundleOffer
+        const n = sets || 1 // 數字清空打字中＝當 1
+        const update = (patch: Partial<NonNullable<typeof bundleOffer>>) => setBundleOffer({ ...bundleOffer, ...patch })
+        const stepCls = `font-english text-sm text-white ${STEP_BOX} ${BTN}`
         return (
           <ConfirmDialog
             isOpen
             title="要整組借嗎？"
             titleEn="Borrow as a set?"
-            message={`「${itemName(item.id, item.name)}」屬於「${itemName(bundle.id, bundle.name)}」。整組借押金只算一組 NT$ ${bundle.deposit.toLocaleString()}，也只佔 1 件額度；系統會自動配好其他零件。`}
-            messageEn={`"${itemName(item.id, item.name)}" is part of "${itemName(bundle.id, bundle.name)}". A full set costs one deposit of NT$ ${bundle.deposit.toLocaleString()} and counts as 1 item; we'll add the other parts for you.`}
             confirmText="Add set"
             confirmTextZh="整組加入"
+            secondaryText="Add single"
+            secondaryTextZh="單件加入"
+            onSecondary={() => {
+              setBundleOffer(null)
+              commitAdd([toCartItem(item, quantity)], `${itemName(item.id, item.name)} x${quantity}`, item.id)
+            }}
             onConfirm={addBundle}
             onCancel={() => setBundleOffer(null)}
           >
-            <div className="mt-4 space-y-4 text-xs text-white">
-              <ul className="space-y-1">
-                {bundle.items.map(c => (
-                  <li key={c.equipmentId} className="flex justify-between">
-                    <span>{itemName(c.equipmentId, equipmentData[c.equipmentId]?.name ?? '')}</span>
-                    <span className="font-english">×{c.quantity * sets}</span>
-                  </li>
-                ))}
-              </ul>
-              <div className="flex items-center gap-2">
-                <span className="mr-auto">{t('Sets', '組數')}</span>
-                <button type="button" className={stepCls} disabled={sets <= 1} onClick={() => step(-1)} aria-label={t('Fewer', '減少')}>−</button>
-                <span className="w-8 text-center font-english">{sets}</span>
-                <button type="button" className={stepCls} disabled={sets >= maxSets} onClick={() => step(1)} aria-label={t('More', '增加')}>+</button>
+            <div className="space-y-4 text-xs text-white">
+              <div className="border-[1.5px] border-gray-mid rounded-2xl">
+                <button type="button" onClick={() => update({ open: !open })} aria-expanded={!!open} className={`w-full flex items-center gap-3 p-4 text-left ${BTN}`}>
+                  <img src={bundleRows.find(r => r.id === bundle.id)?.mainImage} alt="" className="w-12 h-12 rounded-lg object-cover shrink-0" />
+                  <span className="flex-1 min-w-0">
+                    <span className="block">{itemName(bundle.id, bundle.name)}</span>
+                    <span className="mt-1 flex flex-wrap gap-x-4 text-gray-light">
+                      <span>{t('Deposit ', '押金 ')}<span className="font-english">NT$ {bundle.deposit.toLocaleString()}</span>{t(' / set', ' / 組')}</span>
+                      <span>{t('Available ', '可借 ')}<span className="font-english">{maxSets}</span>{t(' sets', ' 組')}</span>
+                    </span>
+                  </span>
+                  <span className={`material-symbols-outlined transition-transform duration-300 ${open ? 'rotate-180' : ''}`} style={{ fontSize: '20px' }} aria-hidden="true">expand_more</span>
+                </button>
+                <Collapse open={!!open}>
+                  {/* 零件與數量（跟著組數），左緣對齊上面的名稱 */}
+                  <ul className="pl-[76px] pr-4 pb-4 space-y-1 text-gray-light">
+                    {bundle.items.map(c => (
+                      <li key={c.equipmentId} className="flex justify-between gap-4">
+                        <span>{itemName(c.equipmentId, equipmentData[c.equipmentId]?.name ?? '')}</span>
+                        <span className="font-english">×{c.quantity * n}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </Collapse>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setBundleOffer(null)
-                  commitAdd([toCartItem(item, quantity)], `${itemName(item.id, item.name)} x${quantity}`, item.id)
-                }}
-                className={`text-gray-light underline underline-offset-4 ${BTN}`}
-              >
-                {t(`Just add ${itemName(item.id, item.name)} ×${quantity}`, `只加入「${itemName(item.id, item.name)}」×${quantity}`)}
-              </button>
+              <div className="flex items-center gap-4 max-md:gap-0">
+                <span className="mr-auto">{t('Sets', '組數')}</span>
+                <button type="button" className={stepCls} disabled={n <= 1} onClick={() => update({ sets: n - 1 })} aria-label={t('Fewer', '減少')}>-</button>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min="1"
+                  max={maxSets}
+                  value={sets}
+                  onChange={e => {
+                    const v = e.target.value, x = parseInt(v, 10)
+                    if (v === '') update({ sets: '' })
+                    else if (x >= 1 && x <= maxSets) update({ sets: x })
+                  }}
+                  onBlur={() => { if (sets === '') update({ sets: 1 }) }}
+                  aria-label={t('Sets', '組數')}
+                  className="font-english text-sm text-white w-8 text-center bg-transparent border-none outline-none [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                  style={{ MozAppearance: 'textfield', margin: 0 }}
+                />
+                <button type="button" className={stepCls} disabled={n >= maxSets} onClick={() => update({ sets: n + 1 })} aria-label={t('More', '增加')}>+</button>
+              </div>
             </div>
           </ConfirmDialog>
         )
@@ -888,8 +918,9 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
         </div>
         <div className="font-english text-xs text-gray-light"></div>
         <div className="font-english text-xs text-gray-light"></div>
+        {/* 同收藏欄：英文 Contents 比 40px 欄寬，text-center 會往右溢出，flex 置中才左右平均 */}
         {bundleMode && (
-          <div className="font-english text-xs text-gray-light text-center">
+          <div className="font-english text-xs text-gray-light flex justify-center whitespace-nowrap">
             <div>{t('Contents', '內容')}</div>
           </div>
         )}
@@ -910,8 +941,6 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
             {/* Tooltip */}
             <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-3 px-3 py-2 bg-gray-dark text-white text-xs whitespace-nowrap rounded-xl opacity-0 invisible group-hover:opacity-100 group-hover:visible pointer-events-none z-50">
               {t('Booked, deposit not paid yet', '已送出但未繳押金的設備')}
-              {/* 小三角形 */}
-              <div className="absolute top-full left-1/2 -translate-x-1/2 -mt-px border-4 border-transparent border-t-gray-dark"></div>
             </div>
           </div>
         </div>

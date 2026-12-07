@@ -6,6 +6,8 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react'
 import type { BookingType } from '../types/equipment'
 import { readCart } from '../components/cart/cartHelpers'
+import { minEndDate, minStartDate } from '../utils/timeUtils'
+import { fetchClosedDates } from '../services/ordersService'
 
 interface DateRange {
   startDate: Date | null
@@ -86,8 +88,8 @@ const followsCart = (type: 'equipment' | 'space') =>
 const adjustExpiredStartDate = (dateRange: DateRange): DateRange => {
   if (!dateRange.startDate) return dateRange
 
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
+  // 最早可借的日子：今天，過了今天最後營業時間是明天（timeUtils.minEndDate）
+  const today = minEndDate()
 
   const startDate = new Date(dateRange.startDate)
   startDate.setHours(0, 0, 0, 0)
@@ -119,23 +121,16 @@ const adjustExpiredStartDate = (dateRange: DateRange): DateRange => {
   }
 }
 
-// 檢查並調整大量模式的起租日：最早今天+3天（空間：今天），比這早的往後推；選得更晚的不動
+// 檢查並調整大量模式的起租日：最早今天+3天（空間：今天，過了最後營業時間明天），比這早的往後推；選得更晚的不動
 // （2026-11-20 修：原本是「不等於今天+3天就改成今天+3天」，選 12/01 起租放一分鐘會被改成三天後）
 const adjustMassStartDate = (dateRange: DateRange, type: 'equipment' | 'space'): DateRange => {
   if (!dateRange.startDate) return dateRange
 
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-
   const startDate = new Date(dateRange.startDate)
   startDate.setHours(0, 0, 0, 0)
 
-  // 計算應該的起租日（設備：今天+3天，空間：今天）
-  const expectedStart = new Date(today)
-  if (type === 'equipment') {
-    expectedStart.setDate(expectedStart.getDate() + 3)
-  }
-  expectedStart.setHours(0, 0, 0, 0)
+  // 計算應該的起租日（設備：今天+3天，空間：今天、過了最後營業時間明天）
+  const expectedStart = minStartDate(type, type === 'equipment' ? 'mass-personal' : 'mass-group')
 
   // 起租日符合規則，保持原樣
   if (startDate >= expectedStart) {
@@ -223,10 +218,11 @@ export const DateSelectionProvider: React.FC<{ children: ReactNode }> = ({ child
   const [equipmentDates, setEquipmentDatesState] = useState<DateSelection>(defaultDateSelection)
   const [spaceDates, setSpaceDatesState] = useState<DateSelection>(defaultDateSelection)
 
-  // 初始化時從 localStorage 載入
+  // 初始化時從 localStorage 載入；公休日先抓一份，今天的最後營業時間（timeUtils.minEndDate）要看今天哪一班休息
   useEffect(() => {
     setEquipmentDatesState(loadFromStorage(STORAGE_KEY_EQUIPMENT, 'equipment'))
     setSpaceDatesState(loadFromStorage(STORAGE_KEY_SPACE, 'space'))
+    void fetchClosedDates()
   }, [])
 
   // 定期檢查過期和起租日調整（每分鐘）

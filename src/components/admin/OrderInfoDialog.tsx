@@ -8,7 +8,7 @@
  * 樣式沿用 OrderActionDialog。
  */
 
-import { BTN } from '@/components/common/btn'
+import { BTN, DIALOG_CTA } from '@/components/common/btn'
 import CloseButton from '../common/CloseButton'
 import React, { useEffect, useState } from 'react'
 import { useDialogExit } from '@/hooks/useDialogExit'
@@ -118,7 +118,7 @@ const OrderInfoDialog: React.FC<Props> = ({ order, busy, onSave, onCancel }) => 
           </p>
         </div>
 
-        <div className="px-6 py-5 flex flex-col gap-4">
+        <div className="px-6 pt-5 pb-6 flex flex-col gap-4">
           <label className="flex flex-col gap-1.5">
             {label('使用原因', true)}
             <textarea value={reason} onChange={e => setReason(e.target.value)} rows={3} className={`${field} resize-none`} />
@@ -169,15 +169,11 @@ const OrderInfoDialog: React.FC<Props> = ({ order, busy, onSave, onCancel }) => 
           )}
         </div>
 
-        <div className="px-6">
-          <div className="border-t border-gray-mid"></div>
-        </div>
-
-        <div className="px-6 py-4 flex justify-end gap-6">
+        <div className="px-6 pb-6 flex justify-end items-center gap-6">
           <button onClick={onCancel} className={`text-gray-light ${BTN}`}>
             <span className="text-xs">取消</span>
           </button>
-          <button onClick={save} disabled={!canSave} className={`text-white ${BTN}`}>
+          <button onClick={save} disabled={!canSave} className={`${DIALOG_CTA} bg-white ${BTN}`}>
             <span className="text-xs">{busy ? '儲存中…' : '儲存'}</span>
           </button>
         </div>

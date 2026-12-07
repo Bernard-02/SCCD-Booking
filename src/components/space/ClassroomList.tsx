@@ -92,8 +92,6 @@ const ClassroomList: React.FC<ClassroomListProps> = ({ classrooms, onAdd, occupi
             {/* Tooltip */}
             <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-3 px-3 py-2 bg-gray-dark text-white text-xs whitespace-nowrap rounded-xl opacity-0 invisible group-hover:opacity-100 group-hover:visible pointer-events-none z-50">
               {t('Booked, deposit not paid yet', '已送出但未繳押金的設備')}
-              {/* 小三角形 */}
-              <div className="absolute top-full left-1/2 -translate-x-1/2 -mt-px border-4 border-transparent border-t-gray-dark"></div>
             </div>
           </div>
         </div>

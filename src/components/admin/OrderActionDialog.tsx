@@ -7,7 +7,7 @@
  * approve＝通過學生的延期申請（學生到學會確認後按，這時才真的延）。Enter＝確認（代取消除外）。
  */
 
-import { BTN } from '@/components/common/btn'
+import { BTN, DIALOG_CTA } from '@/components/common/btn'
 import CloseButton from '../common/CloseButton'
 import React, { useEffect, useState } from 'react'
 import { useDialogExit } from '@/hooks/useDialogExit'
@@ -157,7 +157,7 @@ const OrderActionDialog: React.FC<Props> = ({
         </div>
 
         {/* 內容區 */}
-        <div className="px-6 py-5 flex flex-col gap-5">
+        <div className="px-6 pt-5 pb-6 flex flex-col gap-5">
           {/* 代取消：說明退押金與否 */}
           {mode === 'cancel' && (
             <p className="text-xs text-white font-chinese">
@@ -374,17 +374,12 @@ const OrderActionDialog: React.FC<Props> = ({
           )}
         </div>
 
-        {/* 橫線 */}
-        <div className="px-6">
-          <div className="border-t border-gray-mid"></div>
-        </div>
-
-        {/* 按鈕區 */}
-        <div className="px-6 py-4 flex justify-end gap-6">
+        {/* 按鈕區（沒有橫線、確認是實心鈕） */}
+        <div className="px-6 pb-6 flex justify-end items-center gap-6">
           <button onClick={onCancel} className={`text-gray-light ${BTN}`}>
             <span className="text-xs">取消</span>
           </button>
-          <button onClick={confirm} disabled={!canConfirm} className={`text-white ${BTN}`}>
+          <button onClick={confirm} disabled={!canConfirm} className={`${DIALOG_CTA} bg-white ${BTN}`}>
             <span className="text-xs">確認</span>
           </button>
         </div>

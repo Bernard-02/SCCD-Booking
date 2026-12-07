@@ -47,3 +47,10 @@
     scrollbar-color: var(--color-white) transparent;
   }
 }
+
+/* 手機（md 以下）不畫捲軸（2026-12-06 Bernard）：手機用手指捲、系統本來就不常駐捲軸，跟全域一樣藏起來。
+   放最後、同樣 !important，才蓋得過上面的 display: block */
+@media (width < 48rem) {
+  .custom-scrollbar { scrollbar-width: none; }
+  .custom-scrollbar::-webkit-scrollbar { display: none !important; }
+}

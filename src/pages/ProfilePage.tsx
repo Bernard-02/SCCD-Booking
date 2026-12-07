@@ -26,12 +26,12 @@ import { navItemCls, NAV_ITEM } from '../components/common/navItem'
 import Toast from '../components/common/Toast'
 import ConfirmDialog from '../components/common/ConfirmDialog'
 import { changePassword, fetchBackendAccess, updateMyPhone } from '../services/authService'
-import { fetchMyOrders, extendMyOrderPartial, fetchClosedDates, modifyMyOrder, changeMyPickup, cancelMyOrder, penaltyOwed } from '../services/ordersService'
+import { fetchMyOrders, extendMyOrderPartial, fetchClosedDates, fetchDutySlots, modifyMyOrder, changeMyPickup, cancelMyOrder, penaltyOwed } from '../services/ordersService'
 import type { OrderRow } from '../services/ordersService'
-import { loadItemImages } from '../services/equipmentService'
+import { loadItemImages, useItemName } from '../services/equipmentService'
 import { classLabel } from '../utils/gradeUtils'
-import { AWAITING_PICKUP_META, STATUS_META } from '../components/admin/adminUi'
-import { slotClosed, slotEnd, slotLabel, pendingMsRemaining, displayOrderStatus, isOffDay, effectiveReturnDeadline, overduePenalty, overdueBusinessDays, SUSPENSION_OVERDUE_DAYS, isWithinExtendWindow } from '../utils/timeUtils'
+import { AWAITING_PICKUP_META, FilterMenu, STATUS_META, SearchBox } from '../components/admin/adminUi'
+import { monthsTouched, slotClosed, slotEnd, slotLabel, pendingMsRemaining, pendingDeadline, lastPayTime, dateTimeLabel, displayOrderStatus, effectiveReturnDeadline, overduePenalty, overdueBusinessDays, SUSPENSION_OVERDUE_DAYS, isWithinExtendWindow, type DutySlot } from '../utils/timeUtils'
 import { useSuspension } from '../hooks/useSuspension'
 import { useToast } from '../hooks/useToast'
 import { useT } from '../stores/langStore'
@@ -39,6 +39,15 @@ import { useIsMobile } from '../hooks/useIsMobile'
 
 // 訂單狀態的英文（顏色與中文用後台的 STATUS_META）
 const STATUS_EN: Record<OrderStatus, string> = { pending: 'Pending', 'in-progress': 'In Progress', overdue: 'Overdue', returned: 'Returned', canceled: 'Canceled' }
+const FINE_DUE_META = { color: 'var(--color-pink)', en: 'Fine Due', zh: '待繳罰款' }
+// 訂單頁的狀態篩選＝卡片上會出現的每一種狀態標籤（多了待取件、待繳罰款），照流程排
+type StatusKey = OrderStatus | 'pickup' | 'fine'
+const STATUS_FILTERS: StatusKey[] = ['pending', 'pickup', 'in-progress', 'overdue', 'fine', 'returned', 'canceled']
+const statusLabel = (k: StatusKey) =>
+  k === 'pickup' ? AWAITING_PICKUP_META : k === 'fine' ? FINE_DUE_META : { en: STATUS_EN[k], zh: STATUS_META[k].zh }
+
+// 訂單頁的月份篩選：1～12 月、不分年（借用期間碰到哪幾個月看 timeUtils.monthsTouched）
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
 type ProfileSection = 'history' | 'profile'
 
@@ -170,11 +179,18 @@ const RentalHistorySection: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams()
   const [now, setNow] = useState(new Date()) // 用於倒數計時更新
   const [closedDates, setClosedDates] = useState<ReadonlySet<string>>(new Set()) // 臨時公休日
+  const [duties, setDuties] = useState<DutySlot[] | null>(null) // 值班時段：待繳費的單算實際能繳的最後時間
   const [isExtendDialogOpen, setIsExtendDialogOpen] = useState(false)
   const [extendingReceipt, setExtendingReceipt] = useState<Receipt | null>(null)
   const [openOrder, setOpenOrder] = useState<string | null>(null) // accordion：一次展開一張
   const [guideOpen, setGuideOpen] = useState(false)
   const [printing, setPrinting] = useState<Receipt | null>(null)  // 正在產生 PDF 的收據
+  // 搜尋＋篩選（2026-12-06 Bernard）：搜尋比對單號、品項名稱（中英）、日期、使用原因；篩選＝種類、狀態（多選，沒選＝全部）、月份（借用期間碰到那個月）
+  const [query, setQuery] = useState('')
+  const [types, setTypes] = useState<ReadonlySet<string>>(new Set())
+  const [statuses, setStatuses] = useState<ReadonlySet<string>>(new Set())
+  const [monthSel, setMonthSel] = useState<ReadonlySet<string>>(new Set())
+  const itemName = useItemName()
   const { showToast, toastElement } = useToast()
   const receiptRef = useRef<HTMLDivElement>(null)
 
@@ -250,6 +266,7 @@ const RentalHistorySection: React.FC = () => {
   useEffect(() => {
     loadOrders()
     fetchClosedDates().then(setClosedDates)
+    fetchDutySlots().then(setDuties)
   }, [loadOrders])
 
   // 從日期列「修改訂單」跳過來（同類別已有未歸還單）：訂單載入後直接開修改視窗，只開一次
@@ -392,21 +409,19 @@ const RentalHistorySection: React.FC = () => {
       )
     }
     if (status === 'pending') {
-      // Pending: 24 工作時倒數（排除週末與臨時公休日）
-      const msRemaining = pendingMsRemaining(receipt.createdAt, now, closedDates, depositEndOf(receipt))
+      // 待繳費：寫實際能繳的最後時間點＝24 工作時期限前最後一班值班結束（2026-12-07 Bernard，原本「距離繳交押金 N hrs」）。
+      // 期限常落在半夜或週末（週五凌晨送的單期限是下週一凌晨），倒數會讓學生以為週一還來得及。值班時段還沒載入先不寫，免得閃一下期限本身
+      const deadline = pendingDeadline(receipt.createdAt, closedDates, depositEndOf(receipt))
+      if (now >= deadline || !duties) return null // 已過期，狀態會變為 canceled
+      const payBy = lastPayTime(receipt.createdAt, deadline, duties, closedDates) ?? deadline
+      const by = <span className="font-english">{dateTimeLabel(payBy)}</span>
 
-      if (msRemaining <= 0) return null // 已過期，狀態會變為 canceled
-
-      const hoursRemaining = Math.ceil(msRemaining / (1000 * 60 * 60))
-
-      // 如果遇到公休日暫停中
-      const isPaused = isOffDay(now, closedDates)
-      
       return (
         <div className="text-right mt-2">
-          <span className="font-english text-sm text-yellow">
-            {receipt.asTeacher ? t('Bring your proof in', '距離核對證明') : t('Expires in', '距離繳交押金')} {hoursRemaining} hrs
-            {isPaused && <span className="ml-2 text-gray-light">{t('(Paused)', '（暫停）')}</span>}
+          <span className={`text-sm ${now >= payBy ? 'text-gray-light' : 'text-yellow'}`}>
+            {now >= payBy ? t('Past the deadline — will be canceled automatically', '已過繳交時間，將自動取消')
+              : receipt.asTeacher ? t(<>Bring your proof to the SA by {by}</>, <>請於 {by} 前到系學會核對證明</>)
+              : t(<>Pay the deposit by {by}</>, <>請於 {by} 前繳交押金</>)}
           </span>
           {receipt.depositDate && receipt.depositSlot && (
             <div className="text-xs text-gray-light mt-1">
@@ -487,7 +502,7 @@ const RentalHistorySection: React.FC = () => {
   }
 
   // 渲染收據項目
-  const renderReceiptItem = (receipt: Receipt, index: number) => {
+  const renderReceiptItem = (receipt: Receipt) => {
     // 顯示狀態：資料庫為準；pending 額外做逾時判定（cron 掃描前的即時顯示）
     // 已預繳押金待取件不走 24 工作時逾時判定（不會被自動取消）
     const awaitingPickup = receipt.status === 'pending' && !!receipt.depositPaidAt
@@ -497,7 +512,7 @@ const RentalHistorySection: React.FC = () => {
 
     // 差額沒繳清這筆單還沒結束，不顯示「已歸還」
     const statusInfo = receipt.penaltyOwed
-      ? { color: 'var(--color-pink)', en: 'Fine Due', zh: '待繳罰款' }
+      ? FINE_DUE_META
       : awaitingPickup ? AWAITING_PICKUP_META : getStatusInfo(status)
     // 可延期＝租借中、未延期過、且未逾「前三天」期限
     const endDate = receipt.rentalDates[receipt.rentalDates.length - 1]
@@ -516,7 +531,7 @@ const RentalHistorySection: React.FC = () => {
 
     return (
       <div
-        key={index}
+        key={receipt.rentalNumber}
         className={`group rounded-2xl border-[1.5px] overflow-hidden ${
           isOpen ? 'bg-white text-black border-white' : 'border-gray-mid text-white hover:bg-white hover:text-black hover:border-white'
         }`}
@@ -636,18 +651,63 @@ const RentalHistorySection: React.FC = () => {
     )
   }
 
+  // 卡片上的那個狀態標籤（同 renderReceiptItem 的順序：待繳罰款 > 待取件 > 狀態，待繳費另做逾時判定）
+  const statusKeyOf = (r: Receipt): StatusKey =>
+    r.penaltyOwed ? 'fine' : r.status === 'pending' && r.depositPaidAt ? 'pickup'
+      : displayOrderStatus(r.status, r.createdAt, closedDates, now, depositEndOf(r))
+  const typeOf = (r: Receipt) => getBookingTypeLabel(r.items[0]?.bookingType, r.items[0]?.category === 'equipment')
+  const typeFilters = ([['little', true], ['mass-personal', true], ['little', false], ['mass-group', false]] as const)
+    .map(([ty, eq]) => getBookingTypeLabel(ty, eq))
+  const q = query.trim().toLowerCase()
+  // 三組篩選各看訂單的哪個值；同一組多選＝或、不同組＝且
+  const facets = {
+    type: { sel: types, of: (r: Receipt) => [typeOf(r).zh] },
+    status: { sel: statuses, of: (r: Receipt) => [statusKeyOf(r)] },
+    month: { sel: monthSel, of: (r: Receipt) => monthsTouched(r.rentalDates[0], r.rentalDates[r.rentalDates.length - 1]) }
+  }
+  type Facet = keyof typeof facets
+  // skip＝不看那一組（算那組還有哪些選項選得到）
+  const passes = (r: Receipt, skip?: Facet) =>
+    (Object.keys(facets) as Facet[]).every(k => k === skip || !facets[k].sel.size || facets[k].of(r).some(v => facets[k].sel.has(v)))
+    && (!q || [r.rentalNumber, formatDateRange(r.rentalDates), r.reason ?? '', ...r.items.flatMap(i => [i.name, itemName(i.id, i.name)])]
+      .join(' ').toLowerCase().includes(q))
+  const shown = (allReceipts ?? []).filter(r => passes(r))
+  // 選得到的選項（2026-12-07 Bernard：清單裡沒有的不給點，點了也篩不出東西）＝搜尋＋其他兩組條件下，還有訂單是這個值
+  const reachable = (k: Facet) => new Set((allReceipts ?? []).filter(r => passes(r, k)).flatMap(facets[k].of))
+  const reach = { type: reachable('type'), status: reachable('status'), month: reachable('month') }
+  const flip = (setter: React.Dispatch<React.SetStateAction<ReadonlySet<string>>>, k: string) =>
+    setter(prev => { const n = new Set(prev); if (n.has(k)) n.delete(k); else n.add(k); return n })
+
   return (
     <div>
-      {/* 使用說明：訂單頁右上的按鈕，點擊開彈窗（同其他確認視窗外觀）；捲動時 sticky 黏在頂部，黑底＋pb 蓋住捲上來的訂單卡 */}
-      <div className="sticky top-0 z-10 bg-black flex items-center justify-end pb-6">
-        <button
-          type="button"
-          onClick={() => setGuideOpen(true)}
-          className={`flex items-center gap-2 text-sm text-white ${BTN}`}
-        >
-          <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>menu_book</span>
-          {t('User Guide', '使用說明')}
-        </button>
+      {/* 上面一列：搜尋框＋篩選鈕＋使用說明（2026-12-06 Bernard：搜尋在說明左邊，桌機手機同）；捲動時 sticky 黏在頂部，黑底＋pb 蓋住捲上來的訂單卡。
+          篩選鈕點了往下彈出選單（FilterMenu，2026-12-07 Bernard：同後台的下拉），第一層種類／狀態／月份，點進去勾選；有篩選時標粉點。使用說明點了開彈窗（同其他確認視窗外觀） */}
+      <div className="sticky top-0 z-10 bg-black pb-6">
+        <div className="flex items-center justify-end gap-2">
+          <SearchBox value={query} onChange={setQuery} placeholder={t('Search orders', '搜尋訂單')} className="w-56 max-md:flex-1 max-md:min-w-0" />
+          <FilterMenu
+            aria-label={t('Filter', '篩選')}
+            resetText={t('Reset', '重置')}
+            onReset={() => { setTypes(new Set()); setStatuses(new Set()); setMonthSel(new Set()) }}
+            groups={[
+              { key: 'type', label: t('Type', '種類'), icon: 'category', selected: types, onToggle: k => flip(setTypes, k),
+                options: typeFilters.map(l => ({ value: l.zh, label: t(l.en, l.zh), disabled: !reach.type.has(l.zh) })) },
+              { key: 'status', label: t('Status', '狀態'), icon: 'flag', selected: statuses, onToggle: k => flip(setStatuses, k),
+                options: STATUS_FILTERS.map(k => { const l = statusLabel(k); return { value: k, label: t(l.en, l.zh), disabled: !reach.status.has(k) } }) },
+              // 月份 1～12 月、不分年（2026-12-07 Bernard），也多選：借用期間碰到其中一個月就列出來
+              { key: 'month', label: t('Month', '月份'), icon: 'calendar_month', selected: monthSel, onToggle: m => flip(setMonthSel, m),
+                options: MONTHS.map((en, i) => ({ value: String(i + 1), label: t(<>{en}</>, <><span className="font-english">{i + 1}</span>月</>), disabled: !reach.month.has(String(i + 1)) })) }
+            ]}
+          />
+          <button
+            type="button"
+            onClick={() => setGuideOpen(true)}
+            className={`flex items-center gap-2 ml-4 max-md:ml-2 text-sm text-white whitespace-nowrap ${BTN}`}
+          >
+            <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>menu_book</span>
+            {t('User Guide', '使用說明')}
+          </button>
+        </div>
       </div>
       <ConfirmDialog
         isOpen={guideOpen}
@@ -664,9 +724,11 @@ const RentalHistorySection: React.FC = () => {
       {/* 所有訂單 */}
       {allReceipts === null ? null : allReceipts.length === 0 ? (
         <p className="text-gray-mid text-md">{t('No orders yet', '尚無訂單記錄')}</p>
+      ) : shown.length === 0 ? (
+        <p className="text-gray-mid text-md">{t('No matching orders', '沒有符合的訂單')}</p>
       ) : (
         <div className="flex flex-col gap-4">
-          {allReceipts.map((receipt, index) => renderReceiptItem(receipt, index))}
+          {shown.map(r => renderReceiptItem(r))}
         </div>
       )}
 
@@ -802,8 +864,9 @@ const ProfileDataSection: React.FC<{ part?: 'status' | 'fields' | 'none' }> = ({
     <div className="md:w-4/5">
       {/* 帳號狀態區塊（英上中下）：停權＞逾期警示（第 2-6 級）＞正常（第 1 級） */}
       {/* 標題與說明之間 16px（gap，不在標題上寫 mb）。
-          桌機＝彈窗那種卡片（gray-darker 底、1.5px 框、16px 圓角、內距 24px），右邊一個大 icon，下面不畫分隔線、隔 40px＝欄位每排的間距（2026-12-04 Bernard）；手機照舊置中、不加卡片和 icon */}
-      <div className={`account-status-section md:flex md:items-center md:gap-6 md:p-6 md:mb-10 md:bg-gray-darker md:border-[1.5px] md:border-gray-mid md:rounded-2xl max-md:text-center max-md:pt-4 max-md:pb-6 ${part && part !== 'status' ? 'hidden' : ''}`}>
+          彈窗那種卡片（gray-darker 底、1.5px 框、16px 圓角、內距 24px），右邊一個大 icon，下面不畫分隔線、隔 40px＝欄位每排的間距（2026-12-04 Bernard）。
+          手機同一張卡片（2026-12-06 Bernard，原本置中、沒卡片和 icon），內距 20、icon 間距 16（正常狀態的說明 375 寬才放得下一行）；下面隔 12px＋選單列自己的 12px＝24px 到第一行字 */}
+      <div className={`account-status-section items-center gap-6 p-6 mb-10 max-md:gap-4 max-md:p-5 max-md:mb-3 bg-gray-darker border-[1.5px] border-gray-mid rounded-2xl ${part && part !== 'status' ? 'hidden' : 'flex'}`}>
       <div className="flex-1 min-w-0 flex flex-col gap-4">
         {isSuspended ? (
           <>
@@ -868,7 +931,7 @@ const ProfileDataSection: React.FC<{ part?: 'status' | 'fields' | 'none' }> = ({
           </>
         )}
       </div>
-        <span className="material-symbols-outlined shrink-0 max-md:hidden" style={{ fontSize: '48px', color: statusColor }} aria-hidden="true">{statusIcon}</span>
+        <span className="material-symbols-outlined shrink-0" style={{ fontSize: '48px', color: statusColor }} aria-hidden="true">{statusIcon}</span>
       </div>
 
       {/* 個人資料欄位；手機每一項之間都是 24px */}

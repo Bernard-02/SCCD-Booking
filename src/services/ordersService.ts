@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react'
 import { supabase, fetchAllRows } from './supabase'
 import type { BookingType } from '../types/equipment'
-import { closedKey, dutyHoursText, type ClosedShift, type DutySlot } from '../utils/timeUtils'
+import { closedKey, dutyHoursText, rememberClosedDates, type ClosedShift, type DutySlot } from '../utils/timeUtils'
 import { calcBundles, type Bundle } from '../utils/bundleUtils'
 import { serverErrorText } from '../utils/serverErrors'
 import { tr } from '../stores/langStore'
@@ -105,6 +105,7 @@ export async function fetchClosedDates(): Promise<Set<string>> {
     return new Set()
   }
   closedDatesCache = new Set((data ?? []).map(row => closedKey(row.day as string, row.shift as ClosedShift | undefined)))
+  rememberClosedDates(closedDatesCache) // 今天最後營業時間（timeUtils.minEndDate）要看今天哪一班休息
   return closedDatesCache
 }
 

@@ -3,12 +3,11 @@
  * 對應原本的 equipment.html
  */
 
-import { BTN_INVERT, BTN_TOOL, legendFilterCls } from '@/components/common/btn'
+import { BTN_INVERT, legendFilterCls } from '@/components/common/btn'
 import React, { useState, useEffect } from 'react'
 import { useLocation } from 'react-router-dom'
 import Header from '../components/layouts/Header'
-import Collapse from '../components/common/Collapse'
-import { SearchBox } from '../components/admin/adminUi'
+import { FilterMenu, SearchBox } from '../components/admin/adminUi'
 import BackButton from '../components/common/BackButton'
 import { navItemCls } from '../components/common/navItem'
 import Footer from '../components/layouts/Footer'
@@ -20,6 +19,15 @@ import { EQUIPMENT_CATEGORIES } from '../types/equipment'
 import type { BookingType } from '../types/equipment'
 import { useDateSelection } from '../contexts/DateSelectionContext'
 import { useT } from '../stores/langStore'
+
+// 狀態篩選兼圖例：桌機在左下角、lg 以下在篩選鈕的選單裡
+type Status = 'available' | 'unavailable' | 'partial'
+const STATUS_OPTIONS: { value: Status; en: string; zh: string; swatch: string }[] = [
+  { value: 'available', en: 'Available', zh: '全時段借用', swatch: 'bg-green' },
+  { value: 'unavailable', en: 'Unavailable', zh: '不可借用', swatch: 'bg-pink' },
+  { value: 'partial', en: 'Partially Available', zh: '部分時段借用', swatch: 'bg-orange' }
+]
+const ALL_STATUS = STATUS_OPTIONS.map(s => s.value)
 
 const EquipmentPage: React.FC = () => {
   const t = useT()
@@ -46,23 +54,18 @@ const EquipmentPage: React.FC = () => {
   }, []) // 空依賴陣列確保只在組件掛載時執行一次
 
   const [selectedCategory, setSelectedCategory] = useState<string>('全部')
-  const [statusFilters, setStatusFilters] = useState<Set<'available' | 'unavailable' | 'partial'>>(
-    new Set(['available', 'unavailable', 'partial'])
-  )
+  const [statusFilters, setStatusFilters] = useState<Set<Status>>(new Set(ALL_STATUS))
 
   // 狀態篩選多選：全亮時點第一下只留那個，之後點其他的累加、點已選中的取消；全取消則恢復顯示全部
-  const toggleStatusFilter = (status: 'available' | 'unavailable' | 'partial') => {
+  const toggleStatusFilter = (status: Status) => {
     setStatusFilters(prev => {
-      const all: ('available' | 'unavailable' | 'partial')[] = ['available', 'unavailable', 'partial']
-      if (prev.size === all.length) return new Set([status])
+      if (prev.size === ALL_STATUS.length) return new Set([status])
       const next = new Set(prev)
       if (next.has(status)) next.delete(status)
       else next.add(status)
-      return next.size === 0 ? new Set(all) : next
+      return next.size === 0 ? new Set(ALL_STATUS) : next
     })
   }
-
-  const [legendOpen, setLegendOpen] = useState(false) // lg 以下才有作用
 
   // 檢視切換（2026-11-14）：清單＝原本的型錄（選數量、加入清單）；現況＝設備 × 日期，一眼看每天還能借幾個（EquipmentStatus）
   const [view, setView] = useState<View>('list')
@@ -108,19 +111,18 @@ const EquipmentPage: React.FC = () => {
             <div className="lg:hidden flex-shrink-0 flex items-center gap-2 md:mt-3">
               <SearchBox value={search} onChange={setSearch} placeholder={t('Search equipment', '搜尋設備')} className="flex-1 min-w-0" />
               <ViewToggle view={view} onChange={setView} />
-              {/* 圖例（狀態篩選）收著，這顆展開；有篩選時標粉點，收著也看得出來。狀態篩選只有清單有 */}
+              {/* 狀態篩選：點了往下彈出選單（FilterMenu，同訂單頁）；全亮＝沒篩選，選單裡不打勾。狀態篩選只有清單有 */}
               {view === 'list' && (
-              <button
-                type="button"
-                onClick={() => setLegendOpen(o => !o)}
-                aria-expanded={legendOpen}
-                aria-label={t('Filter by status', '狀態篩選')}
-                title={t('Filter by status', '狀態篩選')}
-                className={`relative ${BTN_TOOL} !px-2 ${legendOpen ? '!bg-white !text-black cursor-pointer' : BTN_INVERT}`}
-              >
-                <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>filter_list</span>
-                {!legendOpen && statusFilters.size < 3 && <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-pink" />}
-              </button>
+                <FilterMenu
+                  aria-label={t('Filter by status', '狀態篩選')}
+                  resetText={t('Reset', '重置')}
+                  onReset={() => setStatusFilters(new Set(ALL_STATUS))}
+                  groups={[{
+                    key: 'status', label: t('Status', '狀態'), onToggle: v => toggleStatusFilter(v as Status),
+                    selected: statusFilters.size === ALL_STATUS.length ? new Set() : statusFilters,
+                    options: STATUS_OPTIONS.map(s => ({ value: s.value, label: t(s.en, s.zh), swatch: s.swatch }))
+                  }]}
+                />
               )}
             </div>
 
@@ -171,41 +173,14 @@ const EquipmentPage: React.FC = () => {
               {/* 中間空白區域 - 自動填充 */}
               <div className="flex-1 max-lg:hidden"></div>
 
-              {/* 狀態篩選 Legend - 底部（只有清單有；現況的圖例在它自己上方） */}
-              <div className={`flex-shrink-0 ${view === 'list' ? '' : 'hidden'}`}>
-                <Collapse open={legendOpen} below="lg">
-                <div className="flex flex-col items-start gap-3 max-lg:flex-row max-lg:flex-wrap max-lg:gap-x-4 max-lg:gap-y-1 max-lg:pt-3">
-                  <button
-                    onClick={() => toggleStatusFilter('available')}
-                    className={legendFilterCls(statusFilters.has('available'))}
-                  >
-                    <div className="w-3 h-3 bg-green"></div>
-                    <span>
-                      {t('Available', '全時段借用')}
-                    </span>
+              {/* 狀態篩選 Legend - 底部（只有清單有；現況的圖例在它自己上方）。lg 以下收進搜尋列的篩選鈕 */}
+              <div className={`flex-shrink-0 flex flex-col items-start gap-3 max-lg:hidden ${view === 'list' ? '' : 'hidden'}`}>
+                {STATUS_OPTIONS.map(s => (
+                  <button key={s.value} onClick={() => toggleStatusFilter(s.value)} className={legendFilterCls(statusFilters.has(s.value))}>
+                    <div className={`w-3 h-3 ${s.swatch}`}></div>
+                    <span>{t(s.en, s.zh)}</span>
                   </button>
-
-                  <button
-                    onClick={() => toggleStatusFilter('unavailable')}
-                    className={legendFilterCls(statusFilters.has('unavailable'))}
-                  >
-                    <div className="w-3 h-3 bg-pink"></div>
-                    <span>
-                      {t('Unavailable', '不可借用')}
-                    </span>
-                  </button>
-
-                  <button
-                    onClick={() => toggleStatusFilter('partial')}
-                    className={legendFilterCls(statusFilters.has('partial'))}
-                  >
-                    <div className="w-3 h-3 bg-orange"></div>
-                    <span>
-                      {t('Partially Available', '部分時段借用')}
-                    </span>
-                  </button>
-                </div>
-                </Collapse>
+                ))}
               </div>
               {/* 現況的圖例：桌機放左下角、離底 24px（現況沒有日期列，貼底太低，2026-12-02 Bernard；同空間頁）；lg 以下在現況上方說明那行，EquipmentStatus 自己畫 */}
               {view === 'status' && <StatusLegend available={false} className="max-lg:hidden flex-shrink-0 pb-6 flex flex-col items-start gap-3 text-white" />}

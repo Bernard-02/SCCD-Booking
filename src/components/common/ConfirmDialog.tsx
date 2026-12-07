@@ -6,7 +6,7 @@
  * 按 Enter＝確認（hooks/useEnterConfirm，2026-11-14），variant='danger' 除外。
  */
 
-import { BTN } from '@/components/common/btn'
+import { BTN, BTN_INVERT, DIALOG_CTA } from '@/components/common/btn'
 import React from 'react'
 import { useDialogExit } from '@/hooks/useDialogExit'
 import { useEscClose } from '@/hooks/useEscClose'
@@ -32,8 +32,11 @@ interface ConfirmDialogProps {
   confirmDisabled?: boolean
   hideCancel?: boolean
   closeOnly?: boolean
-  solidConfirm?: boolean // 確認鈕實心白底（清單頁送出前的確認，2026-11-30）；其餘照舊只有字
   wide?: boolean         // 寬一點（max-w-2xl）：內容是品項清單時
+  // 確認鈕左邊的第二個動作（灰底鈕；例：要整組借嗎？的「單件加入」）
+  secondaryText?: string
+  secondaryTextZh?: string
+  onSecondary?: () => void
 }
 
 const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
@@ -53,8 +56,10 @@ const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   confirmDisabled = false,
   hideCancel = false,
   closeOnly = false,
-  solidConfirm = false,
-  wide = false
+  wide = false,
+  secondaryText,
+  secondaryTextZh,
+  onSecondary
 }) => {
   const t = useT()
   // Enter＝確認；危險動作（刪除、取消訂單）要用點的。危險／純資訊的視窗也要佔住最上層（只是不做事）：
@@ -65,10 +70,6 @@ const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   const exitRef = useDialogExit() // 關掉時播反向動畫
 
   if (!isOpen) return null
-
-  // 根據 variant 設置確認按鈕文字顏色
-  const getConfirmButtonTextColor = () =>
-    variant === 'danger' ? 'text-error' : 'text-white'
 
   return createPortal(
     <div
@@ -89,8 +90,8 @@ const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
           <h2 className="text-sm text-white font-normal">{t(titleEn ?? title, title)}</h2>
         </div>
 
-        {/* 內容區 */}
-        <div className={`px-6 ${closeOnly ? 'pt-4 pb-6' : 'py-4'}`}>
+        {/* 內容區：只有一段文字時上下都 16（2026-12-07 Bernard：寫一樣的數字，不為了行高留白補成 18）；下面接的是清單、選項這類框時下距 24 */}
+        <div className={`px-6 pt-4 ${children ? 'pb-6' : 'pb-4'}`}>
           {message && (
             <p className="text-xs text-gray-light leading-relaxed whitespace-pre-line">
               {t(messageEn ?? message, message)}
@@ -99,14 +100,9 @@ const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
           {children}
         </div>
 
-        {!closeOnly && (<>
-        {/* 橫線 */}
-        <div className="px-6">
-          <div className="border-t border-gray-mid"></div>
-        </div>
-
-        {/* 按鈕區 */}
-        <div className="px-6 py-4 flex justify-end items-center gap-6">
+        {/* 按鈕區：沒有橫線、確認是實心鈕（btn.ts 的 DIALOG_CTA） */}
+        {!closeOnly && (
+        <div className="px-6 pb-6 flex justify-end items-center gap-6">
           {/* 取消按鈕 */}
           {!hideCancel && (
             <button
@@ -117,16 +113,23 @@ const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             </button>
           )}
 
-          {/* 確認按鈕 */}
-          <button
-            onClick={onConfirm}
-            disabled={confirmDisabled}
-            className={`${solidConfirm ? 'h-9 px-4 rounded-lg bg-white text-black' : getConfirmButtonTextColor()} ${BTN}`}
-          >
-            <span className="text-xs">{t(confirmText, confirmTextZh)}</span>
-          </button>
+          {/* 第二個動作＋確認按鈕：兩顆實心鈕之間 12px */}
+          <div className="flex gap-3">
+            {onSecondary && (
+              <button onClick={onSecondary} className={`${DIALOG_CTA} bg-gray-dark !text-white ${BTN_INVERT} enabled:hover:!text-black`}>
+                <span className="text-xs">{t(secondaryText ?? '', secondaryTextZh ?? '')}</span>
+              </button>
+            )}
+            <button
+              onClick={onConfirm}
+              disabled={confirmDisabled}
+              className={`${DIALOG_CTA} ${variant === 'danger' ? 'bg-error' : 'bg-white'} ${BTN}`}
+            >
+              <span className="text-xs">{t(confirmText, confirmTextZh)}</span>
+            </button>
+          </div>
         </div>
-        </>)}
+        )}
       </div>
     </div>,
     document.body

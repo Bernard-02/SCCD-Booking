@@ -32,6 +32,7 @@ const EXACT: Record<string, string> = {
   租借天數超過上限: 'The rental period is longer than allowed.',
   '租借日期不正確，請重新選擇': 'The rental dates are invalid. Please choose again.',
   '今天的營業時間已過，歸還日請選明天以後': 'The SA has closed for today, so the return date must be tomorrow or later.',
+  '今天的營業時間已過，請選明天以後的日期': 'The SA has closed for today, so please pick dates from tomorrow on.',
   '設備與空間須分開成兩張訂單': 'Equipment and spaces must be booked as separate orders.',
   '大量設備需於 3 天前預約': 'Mass equipment must be booked at least 3 days in advance.',
   '大量設備訂單需選擇繳押金與取件時段': 'Mass equipment orders need a deposit time slot and a pickup time slot.',

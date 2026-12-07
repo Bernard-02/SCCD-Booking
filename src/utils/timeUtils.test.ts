@@ -26,6 +26,7 @@ import {
   slotClosed,
   shiftClosed,
   pendingDeadline,
+  lastPayTime,
   dateTimeLabel,
   PENDING_LIMIT_MS
 } from './timeUtils'
@@ -318,6 +319,34 @@ describe('addBusinessMs／dutySlotOptions（大量設備選繳押金／取件時
     expect(pendingMsRemaining(created, deadline, NONE)).toBe(0)
   })
 
+  it('實際能繳押金的最後時間＝期限前最後一班結束：週五凌晨送 → 週五晚班 19:00，不是下週一凌晨', () => {
+    const duties = [1, 2, 3, 4, 5].flatMap(weekday => [
+      { weekday, start_time: '12:00', end_time: '13:00' },
+      { weekday, start_time: '17:00', end_time: '19:00' }
+    ])
+    const at = (created: string, closed: ReadonlySet<string> = NONE) => {
+      const iso = new Date(created).toISOString()
+      const t = lastPayTime(iso, pendingDeadline(iso, closed), duties, closed)
+      return t && dateTimeLabel(t)
+    }
+    expect(at('2026-12-04T01:17')).toBe('12/4（五）19:00')
+    expect(at('2026-12-04T19:00')).toBe('12/7（一）19:00') // 週五關門才送 → 期限下週一 19:00，週一晚班繳
+    expect(at('2026-12-04T20:00')).toBe('12/7（一）19:00') // 期限週一 20:00，最後一班是週一晚班
+    expect(at('2026-12-04T13:30')).toBe('12/7（一）13:00') // 期限週一 13:30 → 週一午班
+    // 週五整天公休：週四的單同週五（凌晨送 → 當天晚班；關門後送 → 下週一）
+    const friOff = new Set(['2026-12-11'])
+    expect(at('2026-12-10T01:17', friOff)).toBe('12/10（四）19:00')
+    expect(at('2026-12-10T20:00', friOff)).toBe('12/14（一）19:00')
+    // 週四公休、週五照常：週三的單同平日（凌晨送 → 當天晚班；關門後送 → 週五晚班）
+    const thuOff = new Set(['2026-12-10'])
+    expect(at('2026-12-09T01:17', thuOff)).toBe('12/9（三）19:00')
+    expect(at('2026-12-09T20:00', thuOff)).toBe('12/11（五）19:00')
+    expect(at('2026-12-08T23:00')).toBe('12/9（三）19:00') // 平日半夜送 → 隔天晚班
+    expect(at('2026-12-08T17:30')).toBe('12/9（三）17:30') // 期限落在晚班中間 → 期限本身
+    expect(at('2026-12-04T01:17', new Set(['2026-12-04:evening']))).toBe('12/4（五）13:00') // 週五晚班公休 → 午班
+    expect(lastPayTime(new Date('2026-12-04T01:17').toISOString(), new Date('2026-12-07T01:17'), [], NONE)).toBeNull() // 沒排班
+  })
+
   it('只列區間內、未結束、非公休日的值班時段', () => {
     const duties = [
       { weekday: 1, start_time: '12:00:00', end_time: '13:00:00' }, // 週一
@@ -334,13 +363,15 @@ describe('addBusinessMs／dutySlotOptions（大量設備選繳押金／取件時
 })
 
 describe('minStartDate', () => {
-  it('只有大量設備要 3 天前，團體空間當天可借', () => {
-    const today = new Date()
-    today.setHours(0, 0, 0, 0)
-    const days = (d: Date) => Math.round((d.getTime() - today.getTime()) / 86400000)
-    expect(days(minStartDate('equipment', 'mass-personal'))).toBe(3)
-    expect(days(minStartDate('equipment', 'little'))).toBe(0)
-    expect(days(minStartDate('space', 'mass-group'))).toBe(0)
+  it('只有大量設備要 3 天前，團體空間當天可借；過了 19:00 當天的都變明天', () => {
+    const day = (h: number, ...args: Parameters<typeof minStartDate>) =>
+      toDateKey(minStartDate(args[0], args[1], new Date(2026, 11, 7, h)))
+    expect(day(10, 'equipment', 'mass-personal')).toBe('2026-12-10')
+    expect(day(10, 'equipment', 'little')).toBe('2026-12-07')
+    expect(day(10, 'space', 'mass-group')).toBe('2026-12-07')
+    expect(day(19, 'equipment', 'little')).toBe('2026-12-08')
+    expect(day(19, 'space', 'mass-group')).toBe('2026-12-08')
+    expect(day(19, 'equipment', 'mass-personal')).toBe('2026-12-10')
   })
 })
 
@@ -447,10 +478,30 @@ describe('過了最後營業時間的歸還日', () => {
     expect(toDateKey(minEndDate(at(19)))).toBe('2026-11-18')
   })
 
-  it('periodExpired：起租日過了，或 19:00 後歸還日還是今天；借到明天的不算', () => {
-    expect(periodExpired('2026-11-16', '2026-11-18', at(10))).toBe(true)
-    expect(periodExpired('2026-11-17', '2026-11-17', at(10))).toBe(false)
-    expect(periodExpired('2026-11-17', '2026-11-17', at(20))).toBe(true)
-    expect(periodExpired('2026-11-17', '2026-11-18', at(20))).toBe(false)
+  it('minEndDate 跟著學會的班：晚班休息 13:00 就算過了、只休午班照舊 19:00、整天公休或週末今天整天不能借', () => {
+    const closed = (...keys: string[]) => new Set(keys)
+    expect(toDateKey(minEndDate(at(12, 59), closed('2026-11-17:evening')))).toBe('2026-11-17')
+    expect(toDateKey(minEndDate(at(13), closed('2026-11-17:evening')))).toBe('2026-11-18')
+    expect(toDateKey(minEndDate(at(18, 59), closed('2026-11-17:noon')))).toBe('2026-11-17')
+    expect(toDateKey(minEndDate(at(8), closed('2026-11-17')))).toBe('2026-11-18')
+    expect(toDateKey(minEndDate(at(8), closed('2026-11-17:noon', '2026-11-17:evening')))).toBe('2026-11-18')
+    expect(toDateKey(minEndDate(new Date(2026, 10, 21, 10), closed()))).toBe('2026-11-22') // 週六
+  })
+
+  it('periodExpired：起租日過了，或 19:00 後起租日還是今天（借到明天的也算，2026-12-07 Bernard：今天已經沒辦法取件）', () => {
+    expect(periodExpired('2026-11-16', at(10))).toBe(true)
+    expect(periodExpired('2026-11-17', at(18, 59))).toBe(false)
+    expect(periodExpired('2026-11-17', at(19))).toBe(true)
+    expect(periodExpired('2026-11-18', at(20))).toBe(false)
+  })
+})
+
+describe('monthsTouched（訂單頁月份篩選）', () => {
+  it('同月、跨月、跨年、超過一年', async () => {
+    const { monthsTouched } = await import('./timeUtils')
+    expect(monthsTouched('2026-12-07', '2026-12-09')).toEqual(['12'])
+    expect(monthsTouched('2026-11-28', '2026-12-03')).toEqual(['11', '12'])
+    expect(monthsTouched('2026-12-28', '2027-01-03')).toEqual(['12', '1'])
+    expect(monthsTouched('2026-01-01', '2027-06-01')).toHaveLength(12)
   })
 })

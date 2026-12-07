@@ -214,7 +214,7 @@ const AdminEquipmentPage: React.FC = () => {
           value={status}
           onChange={setStatus}
           options={[{ value: 'all', label: '全部狀態' }, { value: 'active', label: '上架中' }, { value: 'inactive', label: '已下架' }]}
-          icon="filter_list"
+          icon="filter_alt"
           filled
           className="font-chinese"
         />

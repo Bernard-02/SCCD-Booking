@@ -67,14 +67,15 @@ describe('購物車依使用者分開', () => {
 })
 
 describe('addToCart', () => {
-  it('過了今天最後營業時間（19:00），歸還日是今天的加不進去；借到明天可以', () => {
+  it('過了今天最後營業時間（19:00），起租日是今天的加不進去（借到明天也一樣）；明天起租可以', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date(2026, 10, 17, 20, 0))
     const { result } = renderHook(() => useCart())
     act(() => {
       const late = result.current.addToCart(item({ startDate: '2026-11-17', endDate: '2026-11-17' }))
       expect(late).toEqual({ ok: false, reason: lateReturnMsg() })
-      expect(result.current.addToCart(item({ startDate: '2026-11-17', endDate: '2026-11-18' })).ok).toBe(true)
+      expect(result.current.addToCart(item({ startDate: '2026-11-17', endDate: '2026-11-18' }))).toEqual({ ok: false, reason: lateReturnMsg() })
+      expect(result.current.addToCart(item({ startDate: '2026-11-18', endDate: '2026-11-18' })).ok).toBe(true)
     })
     vi.useRealTimers()
   })

@@ -5,7 +5,7 @@
  * onConfirm 回傳結果，失敗時在對話框內顯示錯誤、不關閉。
  */
 
-import { BTN } from '@/components/common/btn'
+import { BTN, DIALOG_CTA } from '@/components/common/btn'
 import CloseButton from '../common/CloseButton'
 import React, { useState, useEffect } from 'react'
 import { useDialogExit } from '@/hooks/useDialogExit'
@@ -130,7 +130,7 @@ const EditProfileDialog: React.FC<EditProfileDialogProps> = ({
         </div>
 
         {/* 表單 */}
-        <div className="px-6 py-4 space-y-4">
+        <div className="px-6 pt-4 pb-6 space-y-4">
           {isPassword ? (
             <>
               <div>
@@ -199,13 +199,8 @@ const EditProfileDialog: React.FC<EditProfileDialogProps> = ({
 
         </div>
 
-        {/* 橫線 */}
-        <div className="px-6">
-          <div className="border-t border-gray-mid"></div>
-        </div>
-
-        {/* 按鈕 */}
-        <div className="px-6 py-4 flex justify-end gap-6">
+        {/* 按鈕（沒有橫線、儲存是實心鈕） */}
+        <div className="px-6 pb-6 flex justify-end items-center gap-6">
           <button
             onClick={onCancel}
             className={`text-gray-light ${BTN}`}
@@ -217,7 +212,7 @@ const EditProfileDialog: React.FC<EditProfileDialogProps> = ({
           <button
             onClick={handleSubmit}
             disabled={submitting}
-            className={`text-white ${BTN}`}
+            className={`${DIALOG_CTA} bg-white ${BTN}`}
           >
             <span className="font-english text-xs">
               {t('Save', '儲存')}

@@ -11,7 +11,6 @@ import { Link, useLocation } from 'react-router-dom'
 import { useCart } from '../../hooks/useCart'
 import { cartItemCount } from '../cart/cartHelpers'
 import { useT } from '../../stores/langStore'
-import { BADGE } from '../common/btn'
 
 const BottomNav = () => {
   const t = useT()
@@ -35,14 +34,16 @@ const BottomNav = () => {
           key={to}
           to={to}
           aria-current={active ? 'page' : undefined}
-          className={`flex flex-col items-center gap-1.5 py-2.5 text-2xs leading-4 ${active ? 'text-white' : 'text-gray-light hover:text-white'}`}
+          className={`flex flex-col items-center gap-0.5 py-2.5 text-2xs leading-4 ${active ? 'text-white' : 'text-gray-light hover:text-white'}`}
         >
           <span className="relative flex">
             {/* font-variation-settings 是整組覆寫，所有軸都要帶（同 EquipmentGrid 的收藏）。
-                icon 20px（預設 24）：省下的 4px 給 icon 與文字的間距，整列高度不變。大小寫在 style：index.css 的 .material-symbols-outlined 不分層，text-* 蓋不過 */}
-            <span className="material-symbols-outlined" style={{ fontSize: 20, fontVariationSettings: `'FILL' ${active ? 1 : 0}, 'wght' 400, 'GRAD' 0, 'opsz' 20` }}>{icon}</span>
+                icon 24px（2026-12-06 從 20 改回：同 Material 3 底部列；icon 與文字間距 6 → 2，整列高度不變）。大小寫在 style：index.css 的 .material-symbols-outlined 不分層，text-* 蓋不過 */}
+            <span className="material-symbols-outlined" style={{ fontSize: 24, fontVariationSettings: `'FILL' ${active ? 1 : 0}, 'wght' 400, 'GRAD' 0, 'opsz' 24` }}>{icon}</span>
+            {/* 蓋在 icon 上的小徽章（2026-12-06 Bernard 嫌 20px 的 BADGE 太大）：16px 高＝Material 3 大徽章、左緣在 icon 中線；
+                黑框隔開選中的白色 icon，不然白底黏成一塊 */}
             {to === '/cart' && count > 0 && (
-              <span className={`${BADGE} absolute -top-2 -right-3 bg-white text-black`}>{count}</span>
+              <span className="absolute -top-1 left-3 inline-flex items-center justify-center min-w-4 h-4 px-1 rounded-lg bg-white text-black text-[10px] font-english leading-none ring-2 ring-black">{count}</span>
             )}
           </span>
           <span>{label}</span>

@@ -25,7 +25,7 @@ import { sortBlockIds } from '../components/cart/cartHelpers'
 import { useT } from '../stores/langStore'
 import { useAreaName } from '../services/contentService'
 import Collapse from '../components/common/Collapse'
-import { SearchBox } from '../components/admin/adminUi'
+import { FilterMenu, SearchBox } from '../components/admin/adminUi'
 import { NAV_HOVER, navItemCls } from '../components/common/navItem'
 
 // 子分類項目（主分類用共用的 navItemCls）：icon 那側 padding 少 4px，一般字重。
@@ -300,9 +300,8 @@ const SpacePage: React.FC = () => {
 
   // 處理子分類切換
   const handleSubCategoryChange = (newSubCategory: string | null) => {
-    // 只切換子分類，保留當前選擇的區塊（即使是不同區域的）
+    // 只切換子分類，保留當前選擇的區塊（即使是不同區域的）；專案許可的勾選跟著選取走，不因切換區域清掉
     setSelectedSubCategory(newSubCategory)
-    setHasProjectPermission(false)
   }
 
   // 處理回到 A5F 外層（清空未送出的選擇）
@@ -530,6 +529,11 @@ const SpacePage: React.FC = () => {
       return blockData && (blockData.area === 'corridor' || blockData.area === 'pillar')
     })
   }, [selectedBlocks, spaceBlocks])
+  // 專案許可區的格子都拿掉了（取消選取、清除、加入清單後）才清掉勾選（2026-12-07 Bernard：看選了什麼，不看現在在哪一區）。
+  // 區塊資料載入前不判定：登入回來還原的勾選才不會被清掉
+  useEffect(() => {
+    if (!hasCasePermitBlocks && Object.keys(spaceBlocks).length > 0) setHasProjectPermission(false)
+  }, [hasCasePermitBlocks, spaceBlocks])
 
   // 現況列哪些空間：跟著左邊的分類——教室；編號區選了子分類＝那一區的格子，沒選＝全部格子
   // 後台關閉的（A508、後陽台）也列，標「不開放」（2026-12-01 Bernard：看得到狀況、還是不給借）；格子照左邊區域的順序，group＝區域名（現況表左邊一欄）
@@ -574,17 +578,34 @@ const SpacePage: React.FC = () => {
                 <SearchBox value={search} onChange={setSearch} placeholder={t('Search classrooms', '搜尋教室')} className="lg:hidden flex-1 min-w-0" />
               )}
               <div className="lg:hidden ml-auto"><ViewToggle view={view} onChange={setView} /></div>
-              {/* lg 以下圖例收起來，這顆展開；有篩選時標粉點，收著也看得出來。狀態篩選只有清單有 */}
-              {view === 'list' && (
+              {/* lg 以下：教室的狀態篩選＝點了往下彈出選單（FilterMenu，同設備頁）；全亮＝沒篩選，選單裡不打勾。狀態篩選只有清單有 */}
+              {view === 'list' && selectedMainCategory === 'Classroom' && (
+                <FilterMenu
+                  className="lg:hidden"
+                  aria-label={t('Filter by status', '狀態篩選')}
+                  resetText={t('Reset', '重置')}
+                  onReset={() => setStatusFilters(new Set(['available', 'unavailable', 'partial']))}
+                  groups={[{
+                    key: 'status', label: t('Status', '狀態'), onToggle: v => toggleStatusFilter(v as 'available' | 'unavailable' | 'partial'),
+                    selected: statusFilters.size === 3 ? new Set() : statusFilters,
+                    options: [
+                      { value: 'available', label: t('Available', '全時段借用'), swatch: 'bg-green' },
+                      { value: 'unavailable', label: t('Unavailable', '不可借用'), swatch: 'bg-pink' },
+                      { value: 'partial', label: t('Partially Available', '部分時段借用'), swatch: 'bg-orange' }
+                    ]
+                  }]}
+                />
+              )}
+              {/* 編號區的是地圖圖例（不篩選），lg 以下收起來、這顆展開 */}
+              {view === 'list' && selectedMainCategory !== 'Classroom' && (
               <button
                 type="button"
                 onClick={() => setLegendOpen(o => !o)}
                 aria-expanded={legendOpen}
                 className={`lg:hidden ${BTN_TOOL} ${legendOpen ? '!bg-white !text-black cursor-pointer' : BTN_INVERT}`}
               >
-                <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>filter_list</span>
+                <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>filter_alt</span>
                 {t('Status', '狀態')}
-                {!legendOpen && statusFilters.size < 3 && <span className="w-2 h-2 rounded-full bg-pink" />}
               </button>
               )}
             </div>
@@ -650,11 +671,10 @@ const SpacePage: React.FC = () => {
               </nav>
             </div>
 
-            {/* 狀態篩選 Legend - 絕對定位在底部，只在 Classroom 選中時顯示（現況有自己的圖例） */}
+            {/* 狀態篩選 Legend - 絕對定位在底部，只在 Classroom 選中時顯示（現況有自己的圖例）；lg 以下收進篩選鈕 */}
             {selectedMainCategory === 'Classroom' && view === 'list' && (
-              <div className="absolute bottom-0 left-0 right-0 flex-shrink-0 max-lg:static">
-                <Collapse open={legendOpen} below="lg">
-                <div className="flex flex-col items-start gap-3 max-lg:flex-row max-lg:flex-wrap max-lg:gap-x-4 max-lg:gap-y-1 max-lg:pt-3">
+              <div className="absolute bottom-0 left-0 right-0 flex-shrink-0 max-lg:hidden">
+                <div className="flex flex-col items-start gap-3">
                   <button
                     onClick={() => toggleStatusFilter('available')}
                     className={legendFilterCls(statusFilters.has('available'))}
@@ -685,7 +705,6 @@ const SpacePage: React.FC = () => {
                     </span>
                   </button>
                 </div>
-                </Collapse>
               </div>
             )}
 

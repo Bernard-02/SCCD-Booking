@@ -54,12 +54,13 @@ describe('大量租借滿 10 件', () => {
 })
 
 describe('過期訂單', () => {
-  it('過了今天最後營業時間（19:00），歸還日還是今天 → 要重選日期', () => {
+  it('過了今天最後營業時間（19:00），起租日還是今天 → 要重選日期（借到明天也一樣）', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date(2026, 10, 17, 20, 0))
     const today = item({ startDate: '2026-11-17', endDate: '2026-11-17' })
     expect(run([today]).expiredOrdersValidation.expiredKeys).toEqual(['2026-11-17_2026-11-17'])
-    expect(run([item({ startDate: '2026-11-17', endDate: '2026-11-18' })]).expiredOrdersValidation.valid).toBe(true)
+    expect(run([item({ startDate: '2026-11-17', endDate: '2026-11-18' })]).expiredOrdersValidation.valid).toBe(false)
+    expect(run([item({ startDate: '2026-11-18', endDate: '2026-11-18' })]).expiredOrdersValidation.valid).toBe(true)
     vi.useRealTimers()
   })
 

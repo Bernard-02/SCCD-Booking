@@ -97,14 +97,14 @@ export const useCartValidation = ({
       return { valid: true, message: '', detail: '' }
     })()
 
-    // 過期訂單：開始日期早於今日，或歸還日已經還不了（過了今天最後營業時間，歸還日還是今天；timeUtils.periodExpired）
+    // 過期訂單：起租日早於今日，或過了今天最後營業時間起租日還是今天（timeUtils.periodExpired）
     const expiredOrdersValidation: ExpiredResult = (() => {
       const expiredKeys: string[] = []
       const groups = groupByDateKey(cart)
 
       for (const [key, items] of Object.entries(groups)) {
         if (items.length === 0) continue
-        if (periodExpired(items[0].startDate, items[0].endDate)) {
+        if (periodExpired(items[0].startDate)) {
           expiredKeys.push(key)
         }
       }
@@ -112,8 +112,8 @@ export const useCartValidation = ({
       if (expiredKeys.length > 0) {
         return {
           valid: false,
-          message: '部分訂單日期已過期，請點鉛筆修改日期',
-          detail: 'Some orders have expired dates, tap the pencil to update',
+          message: '部分訂單日期已過期，請修改',
+          detail: 'Some orders have expired dates, please update',
           expiredKeys
         }
       }

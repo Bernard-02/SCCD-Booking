@@ -18,11 +18,11 @@ export const toDateKey = (d: Date): string => {
   return `${d.getFullYear()}-${m}-${dd}`
 }
 
-/** 最早可選起租日：大量設備今天＋3 天，其餘今天（rental-rules §2；server 端 submit_orders 同檢查） */
-export const minStartDate = (category: 'equipment' | 'space', bookingType: string): Date => {
-  const now = new Date()
+/** 最早可選起租日：大量設備今天＋3 天，其餘今天、過了今天最後營業時間是明天（minEndDate）（rental-rules §2；server 端 submit_orders 同檢查） */
+export const minStartDate = (category: 'equipment' | 'space', bookingType: string, now: Date = new Date()): Date => {
+  if (category !== 'equipment' || bookingType !== 'mass-personal') return minEndDate(now)
   const d = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  if (category === 'equipment' && bookingType === 'mass-personal') d.setDate(d.getDate() + 3)
+  d.setDate(d.getDate() + 3)
   return d
 }
 
@@ -112,20 +112,32 @@ export const shiftPassed = (day: string, shift: Exclude<ClosedShift, 'all'>, now
   return day < toDateKey(now) || (day === toDateKey(now) && hhmm >= SHIFT_END[shift])
 }
 
+// 最後抓到的公休集合（ordersService.fetchClosedDates 抓到就記一份）：minEndDate 這類同步呼叫的地方用；還沒抓到＝只看週末
+let knownClosed: ReadonlySet<string> = new Set()
+export const rememberClosedDates = (closedDates: ReadonlySet<string>) => { knownClosed = closedDates }
+
 /**
- * 最早可選的歸還日（Bernard 2026-11-14，設備、空間都一樣）：過了今天的最後營業時間（19:00）今天已經沒辦法歸還，
- * 歸還日最早明天——不然隔天取件當下就逾期。起租日照舊可以選今天。server 端 submit_orders 同檢查
+ * 最早可借的日子，起租日、歸還日都看它（設備、空間都一樣）：過了今天的最後營業時間，今天已經沒辦法取件、歸還，最早明天——
+ * 歸還日 Bernard 2026-11-14（不然隔天取件當下就逾期）、起租日 2026-12-07。
+ * 最後營業時間跟著學會的班（2026-12-07 Bernard）：晚班有開 19:00、晚班休息只開午班 13:00、兩班都沒開（週六日、整天公休）今天整天都不能借。
+ * server 端 submit_orders 同檢查
  */
-export const minEndDate = (now: Date = new Date()): Date => {
+export const minEndDate = (now: Date = new Date(), closedDates: ReadonlySet<string> = knownClosed): Date => {
+  const today = toDateKey(now)
+  const last = (['evening', 'noon'] as const).find(s => !shiftClosed(today, s, closedDates))
   const d = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  if (shiftPassed(toDateKey(now), 'evening', now)) d.setDate(d.getDate() + 1)
+  if (!last || shiftPassed(today, last, now)) d.setDate(d.getDate() + 1)
   return d
 }
 
-/** 清單裡這個時段要重選日期：起租日已經過去，或歸還日已經還不了（minEndDate）。清單頁與日期列的「已過期」都看這個 */
-export const periodExpired = (startDate: string, endDate: string, now: Date = new Date()): boolean => {
-  const day = (s: string) => { const d = new Date(s); d.setHours(0, 0, 0, 0); return d }
-  return day(startDate) < new Date(now.getFullYear(), now.getMonth(), now.getDate()) || day(endDate) < minEndDate(now)
+/**
+ * 清單裡這個時段要重選日期：起租日已經借不了——過去了，或過了今天最後營業時間還是今天（minEndDate）。
+ * 歸還日不會早於起租日，看起租日就夠。清單頁與日期列的「已過期」都看這個
+ */
+export const periodExpired = (startDate: string, now: Date = new Date()): boolean => {
+  const d = new Date(startDate)
+  d.setHours(0, 0, 0, 0)
+  return d < minEndDate(now)
 }
 
 /** 兩個時間點之間的有效毫秒數：總時長扣掉公休日與區間重疊的部分 */
@@ -335,6 +347,16 @@ export const pendingDeadline = (createdAt: string, closedDates: ReadonlySet<stri
 }
 
 /**
+ * 學生實際能繳押金的最後時間點＝期限前最後一個值班時段的結束（期限落在時段中間＝期限本身）。
+ * 期限常落在半夜或週末（週五凌晨送的單期限是下週一凌晨），那時沒人值班；寫期限本身學生會以為週一還來得及（2026-12-07 Bernard）。
+ * 沒排班、或送單到期限之間沒有時段回 null（顯示端退回期限本身）。自動取消照舊看期限本身（cancel_expired_pending）
+ */
+export const lastPayTime = (createdAt: string, deadline: Date, duties: readonly DutySlot[], closedDates: ReadonlySet<string>): Date | null => {
+  const ends = dutySlotOptions(duties, new Date(createdAt), deadline, closedDates).map(o => slotEnd(o.date, o.slot).getTime())
+  return ends.length ? new Date(Math.min(Math.max(...ends), deadline.getTime())) : null
+}
+
+/**
  * 前台顯示的營業時間＝系學會值班時段（後台「營業時間」頁排班）：同一天重疊或相接的時段合併，
  * 時段完全相同的星期併成一組，週一到週五全同 →「平日」。沒有排班回 null（顯示端退回「請見 Facebook」）
  */
@@ -432,4 +454,16 @@ export const contiguousRuns = (okDays: ReadonlySet<string>, allDays: readonly st
     else { cur = [d, d]; runs.push(cur) }
   }
   return runs
+}
+
+/** 借用期間碰到的月份（'1'～'12'、不分年；跨年照樣算，最多 12 個）：訂單頁的月份篩選用 */
+export const monthsTouched = (start: string, end: string): string[] => {
+  let [y, m] = start.split('-').map(Number)
+  const [ey, em] = end.split('-').map(Number)
+  const out: string[] = []
+  while ((y < ey || (y === ey && m <= em)) && out.length < 12) {
+    out.push(String(m))
+    if (++m > 12) { m = 1; y++ }
+  }
+  return out
 }

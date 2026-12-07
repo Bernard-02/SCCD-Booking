@@ -7,7 +7,7 @@
  *   選項＝系學會值班時段；取件限起租日當天，繳押金限送單後 24 工作時內且不晚於取件（可同一時段＝同時進行）。
  */
 
-import { BTN } from '@/components/common/btn'
+import { BTN, DIALOG_CTA } from '@/components/common/btn'
 import CloseButton from './CloseButton'
 import { Select } from '../admin/adminUi'
 import React, { useState, useEffect } from 'react'
@@ -188,8 +188,8 @@ const BookingDetailsDialog: React.FC<BookingDetailsDialogProps> = ({
           </h2>
         </div>
 
-        {/* 表單區（pb 讓橫線與最後一個輸入框保持距離，與 ConfirmDialog 一致） */}
-        <div className="px-6 pt-4 pb-4 space-y-4">
+        {/* 表單區（pb 24＝按鈕離最後一個輸入框，同彈窗左右內距） */}
+        <div className="px-6 pt-4 pb-6 space-y-4">
           {/* 使用原因 */}
           <div>
             <label className="block mb-2">
@@ -266,8 +266,6 @@ const BookingDetailsDialog: React.FC<BookingDetailsDialogProps> = ({
                     </button>
                     <div role="tooltip" className={`absolute top-full left-0 mt-2 w-max max-w-[min(18rem,calc(100vw-7rem))] px-3 py-2 bg-gray-dark text-white text-xs rounded-xl pointer-events-none z-10 ${teacherTip ? '' : 'invisible group-hover:visible'}`}>
                       {t('Whose course or project this is for; write “Personal” for your own work.', '為哪位老師的課或專案借的，自己創作填「個人」。')}
-                      {/* 小三角形，指著 icon */}
-                      <div className="absolute bottom-full left-1.5 border-4 border-transparent border-b-gray-dark" />
                     </div>
                   </div>
                 )}
@@ -345,13 +343,8 @@ const BookingDetailsDialog: React.FC<BookingDetailsDialogProps> = ({
           )}
         </div>
 
-        {/* 橫線 */}
-        <div className="px-6">
-          <div className="border-t border-gray-mid"></div>
-        </div>
-
-        {/* 按鈕區 */}
-        <div className="px-6 py-4 flex justify-end gap-6">
+        {/* 按鈕區：沒有橫線、確認是實心鈕（btn.ts 的 DIALOG_CTA）；下距 24＝左右內距 */}
+        <div className="px-6 pb-6 flex justify-end items-center gap-6">
           {/* 取消按鈕 */}
           <button
             onClick={onCancel}
@@ -366,7 +359,7 @@ const BookingDetailsDialog: React.FC<BookingDetailsDialogProps> = ({
           <button
             onClick={handleSubmit}
             disabled={!isValid}
-            className={`text-white ${BTN}`}
+            className={`${DIALOG_CTA} bg-white ${BTN}`}
           >
             <span className="font-english text-xs">
               {t('Confirm', '確認')}

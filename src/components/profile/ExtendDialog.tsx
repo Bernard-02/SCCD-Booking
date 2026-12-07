@@ -3,7 +3,7 @@
  * 用於訂單延期申請：送出的是「申請」，學生到系學會確認、學會通過後才成立（2026-11-14；沒確認就照原歸還日歸還）
  */
 
-import { BTN } from '@/components/common/btn'
+import { BTN, DIALOG_CTA } from '@/components/common/btn'
 import React, { useState, useEffect } from 'react'
 import { useDialogExit } from '@/hooks/useDialogExit'
 import CloseButton from '../common/CloseButton'
@@ -385,11 +385,8 @@ const ExtendDialog: React.FC<ExtendDialogProps> = ({
             </div>
           )}
 
-          {/* 橫線 */}
-          <div className="border-t border-gray-mid my-4"></div>
-
-          {/* 按鈕 */}
-          <div className="flex justify-end gap-6">
+          {/* 按鈕（沒有橫線、送出是實心鈕） */}
+          <div className="mt-6 flex justify-end items-center gap-6">
             {/* 取消按鈕 */}
             <button
               onClick={onCancel}
@@ -404,7 +401,7 @@ const ExtendDialog: React.FC<ExtendDialogProps> = ({
             <button
               onClick={handleConfirm}
               disabled={!canSend}
-              className={`text-white ${BTN}`}
+              className={`${DIALOG_CTA} bg-white ${BTN}`}
             >
               <span className="font-english text-xs">
                 {t('Send', '送出')}

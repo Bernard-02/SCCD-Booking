@@ -3,7 +3,7 @@
  * 用於編輯過期訂單的日期
  */
 
-import { BTN, CHIP } from '@/components/common/btn'
+import { BTN, CHIP, DIALOG_CTA } from '@/components/common/btn'
 import React, { useState } from 'react'
 import { useDialogExit } from '@/hooks/useDialogExit'
 import CloseButton from '../common/CloseButton'
@@ -113,8 +113,6 @@ const DateEditDialog: React.FC<DateEditDialogProps> = ({
                 </button>
                 <div role="tooltip" className={`absolute top-full right-0 mt-3 w-max max-w-[min(18rem,calc(100vw-7rem))] px-3 py-2 bg-gray-dark text-white text-xs rounded-xl pointer-events-none z-10 ${tip ? '' : 'invisible group-hover:visible'}`}>
                   {t('After updating the date, items may become out of stock.', '更新日期後，部分設備可能缺貨。')}
-                  {/* 小三角形，指著 icon */}
-                  <div className="absolute bottom-full right-1.5 border-4 border-transparent border-b-gray-dark" />
                 </div>
               </div>
               <CloseButton onClick={onCancel} label={t('Close', '關閉')} />
@@ -149,13 +147,8 @@ const DateEditDialog: React.FC<DateEditDialogProps> = ({
           </div>
         </div>
 
-        {/* 橫線 */}
-        <div className="px-6">
-          <div className="border-t border-gray-mid"></div>
-        </div>
-
-        {/* 按鈕區 */}
-        <div className="px-6 py-4 flex justify-end gap-6">
+        {/* 按鈕區（沒有橫線、確認是實心鈕） */}
+        <div className="px-6 pb-6 flex justify-end items-center gap-6">
           <button
             onClick={onCancel}
             className={`text-gray-light ${BTN}`}
@@ -165,7 +158,7 @@ const DateEditDialog: React.FC<DateEditDialogProps> = ({
           <button
             onClick={handleConfirm}
             disabled={isConfirmDisabled}
-            className={`text-white ${BTN}`}
+            className={`${DIALOG_CTA} bg-white ${BTN}`}
           >
             <span className="text-xs">{t('Confirm', '確認')}</span>
           </button>

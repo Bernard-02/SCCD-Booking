@@ -16,8 +16,8 @@ import { minEndDate, periodExpired } from '../utils/timeUtils'
 
 // 訪客可逛型錄、選日期，加入清單才要求登入
 export const loginRequiredMsg = () => tr('Please log in to add items to your list.', '請先登入才能加入清單')
-// 過了今天最後營業時間，歸還日不能是今天（timeUtils.minEndDate）：選日期、加入清單時的提示
-export const lateReturnMsg = () => tr('The SA has closed for today, so the return date must be tomorrow or later.', '今天的營業時間已過，歸還日請選明天以後')
+// 過了今天最後營業時間，起租日、歸還日都不能是今天（timeUtils.minEndDate）：選日期、加入清單時的提示
+export const lateReturnMsg = () => tr('The SA has closed for today, so please pick dates from tomorrow on.', '今天的營業時間已過，請選明天以後的日期')
 // 訪客按加入清單：記下頁面上的選取、導去登入頁，登入後回到原頁（HomePage 讀 redirect_url）再還原
 export const loginPath = (page: 'equipment' | 'space', selection: unknown) => {
   sessionStorage.setItem(`sccd_pending_${page}`, JSON.stringify(selection))
@@ -182,7 +182,7 @@ export const useCart = () => {
       const newType = newItem.bookingType || 'little'
       const samePeriod = existing.startDate === newItem.startDate && existing.endDate === newItem.endDate
       // 那張單過期了：同時段也不能再加（日期列跟著購物車，過期的日期照樣顯示），要先重選日期
-      const expired = periodExpired(existing.startDate, existing.endDate)
+      const expired = periodExpired(existing.startDate)
       if (existingType === newType && samePeriod && !expired) return { allowed: true }
 
       // 標籤同購物車：設備 小量／大量、空間 個人／團體
@@ -246,16 +246,16 @@ export const useCart = () => {
         return { ok: false, reason: tr('Your account is suspended (clean return not completed), so you can’t add items. Please contact the SA.', '帳號已停權（未完成清潔歸還），無法加入購物車，請聯絡系學會') }
       }
 
-      // 過了今天最後營業時間，歸還日不能是今天（日期是關門前選的、關門後才加入）
-      if (item.endDate < toDateKey(minEndDate())) {
-        return { ok: false, reason: lateReturnMsg() }
-      }
-
-      // 檢查租借類型衝突
+      // 檢查租借類型衝突（清單裡同一類的單過期了＝先提示重選那張單的日期，排在下面那條前面）
       const typeCheck = checkBookingTypeConflict(item, base)
       if (!typeCheck.allowed) {
         console.warn('無法加入購物車:', typeCheck.reason)
         return { ok: false, reason: typeCheck.reason }
+      }
+
+      // 過了今天最後營業時間，起租日（歸還日不會比它早）不能是今天（日期是關門前選的、關門後才加入）
+      if (item.startDate < toDateKey(minEndDate())) {
+        return { ok: false, reason: lateReturnMsg() }
       }
 
       // 檢查小量訂單 9 件限制

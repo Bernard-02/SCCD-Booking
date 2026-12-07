@@ -475,7 +475,7 @@ const AdminMembersPage: React.FC = () => {
           value={rentalFilter}
           onChange={setRentalFilter}
           options={RENTAL_FILTERS}
-          icon="filter_list"
+          icon="filter_alt"
           filled
           className="font-chinese"
         />
