@@ -22,16 +22,19 @@ const toNotification = (row: NotificationRow): AppNotification => ({
   link: row.link ?? null
 })
 
-/** 讀取自己 7 天內的通知（新的在前） */
-export async function fetchMyNotifications(): Promise<AppNotification[]> {
-  const since = new Date(Date.now() - 7 * 86400000).toISOString()
-  const { data, error } = await supabase
-    .from('notifications')
-    .select('id, message, is_read, created_at, link')
-    .gte('created_at', since)
-    .order('created_at', { ascending: false })
-  if (error) throw error
-  return (data ?? []).map(toNotification)
+/** 讀取自己 7 天內的通知（新的在前）。同時呼叫的（Header 的鈴鐺、手機底部分頁列的未讀點）共用同一個請求 */
+let inflight: Promise<AppNotification[]> | null = null
+export function fetchMyNotifications(): Promise<AppNotification[]> {
+  return inflight ??= (async () => {
+    const since = new Date(Date.now() - 7 * 86400000).toISOString()
+    const { data, error } = await supabase
+      .from('notifications')
+      .select('id, message, is_read, created_at, link')
+      .gte('created_at', since)
+      .order('created_at', { ascending: false })
+    if (error) throw error
+    return (data ?? []).map(toNotification)
+  })().finally(() => { inflight = null })
 }
 
 /** 後台通知頁：值班共用的收件匣，最高權限與學會成員看同一份（operator-access.sql） */

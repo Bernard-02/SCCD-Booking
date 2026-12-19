@@ -4,6 +4,25 @@
  * 換頁不是同步的（React Router 包在 startTransition 裡、頁面又是 lazy），所以等新頁的 Header 掛上來（pageReady）才讓瀏覽器拍新畫面。
  */
 
+import { flushSync } from 'react-dom'
+
+/**
+ * 同一頁裡整塊換內容時淡入淡出（清單／現況切換，2026-12-18 Bernard：直接換太硬）：View Transitions 的預設交叉淡化（0.25 秒）。
+ * 只有內容那塊（加 class `view-fade` 的那層）淡入淡出，其餘（切換鈕本身、左欄）直接換（同日 Bernard：按鈕不用跟著淡）——
+ * 轉場期間 html 掛 data-fade，CSS 只在這時候給 .view-fade 一個 view-transition-name、把整頁那層的動畫關掉（css/animations.css）。
+ * 名字只在轉場期間才有：平常就掛著的話，手機推頁（slidePage）時內容會變成獨立一層、不跟著整頁滑。
+ * 用法：crossfade(() => setView(v))。沒有這個 API、系統設定減少動態時直接換。
+ * update 要用 flushSync 同步畫完，瀏覽器才拍得到新畫面；新畫面是活的，淡入途中資料到了照樣會出現
+ */
+export const crossfade = (update: () => void) => {
+  const root = document.documentElement
+  if (!document.startViewTransition || root.dataset.slide || matchMedia('(prefers-reduced-motion: reduce)').matches) return update()
+  root.dataset.fade = ''
+  const vt = document.startViewTransition(() => flushSync(update))
+  const done = () => { delete root.dataset.fade }
+  vt.finished.then(done, done)
+}
+
 let ready: (() => void) | undefined
 
 /** 新的一頁畫出來了（Header 換頁時呼叫） */

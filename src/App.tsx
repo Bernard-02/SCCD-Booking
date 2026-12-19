@@ -2,10 +2,12 @@
  * 主應用組件 + 路由設置
  */
 
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { AuthProvider, useAuth } from './contexts/AuthContext'
 import { useCartSync } from './services/cartService'
+import { prefetchSiteText } from './services/contentService'
+import { prefetchDutyHours } from './services/ordersService'
 import { DateSelectionProvider } from './contexts/DateSelectionContext'
 import ProtectedRoute from './components/ProtectedRoute'
 import AdminRoute, { AdminOnly } from './components/AdminRoute'
@@ -37,6 +39,8 @@ const CartSync = () => {
 }
 
 function App() {
+  // 後台可改的說明文字（使用教學、系學會、關於…）與營業時段開站就先抓（2026-12-18 Bernard：點 ⓘ 先出內建文字／「…」、再閃成真的）
+  useEffect(() => { prefetchSiteText(); prefetchDutyHours() }, [])
   return (
     <>
       <AuthProvider>

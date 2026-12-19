@@ -67,10 +67,9 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   }
 
   // 保存用戶數據到 storage
-  const saveUserToStorage = (student: Student, token: string, expiresIn: number, rememberMe: boolean) => {
+  const saveUserToStorage = (student: Student, expiresIn: number, rememberMe: boolean) => {
     const loginData: LoginData = {
       student,
-      token,
       loginTime: Date.now(),
       expiresIn,
       rememberMe
@@ -93,8 +92,8 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     try {
       const result = await supabaseLogin(studentId, password)
 
-      if (result.success && result.student && result.token && result.expiresIn) {
-        saveUserToStorage(result.student, result.token, result.expiresIn, rememberMe)
+      if (result.success && result.student && result.expiresIn) {
+        saveUserToStorage(result.student, result.expiresIn, rememberMe)
         persistAuth(rememberMe) // Supabase 憑證跟著記住我放 local／session
         setCurrentUser(result.student)
       }
@@ -112,8 +111,8 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   // Google 登入：登入頁的 Google 按鈕拿到 ID token 後呼叫，之後同密碼登入
   const loginWithGoogle = useCallback(async (token: string, nonce: string, rememberMe: boolean) => {
     const result = await signInWithGoogle(token, nonce)
-    if (result.success && result.student && result.token && result.expiresIn) {
-      saveUserToStorage(result.student, result.token, result.expiresIn, rememberMe)
+    if (result.success && result.student && result.expiresIn) {
+      saveUserToStorage(result.student, result.expiresIn, rememberMe)
       persistAuth(rememberMe)
       setCurrentUser(result.student)
     } else {
@@ -213,4 +212,3 @@ export const useAuth = (): AuthContextType => {
 }
 
 // 導出類型供其他組件使用
-export type { AuthContextType }

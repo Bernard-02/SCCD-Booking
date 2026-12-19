@@ -33,16 +33,10 @@ const toStudent = (row: StudentRow): Student => ({
   name: row.name,
   email: row.email,
   phone: row.phone,
-  department: '媒體傳達設計系',
   className: row.class_name ?? '',
   year: row.grade ?? '',
   role: row.role,
-  accountLevel: row.account_level,
-  passwordHash: '',
-  isFirstLogin: false,
-  emailVerified: true,
-  createdAt: row.created_at?.slice(0, 10) ?? '',
-  lastLogin: null
+  accountLevel: row.account_level
 })
 
 export async function supabaseLogin(studentId: string, password: string): Promise<LoginResult> {
@@ -59,7 +53,7 @@ export async function supabaseLogin(studentId: string, password: string): Promis
   if (error || !data.session || !data.user) {
     return { success: false, error: 'invalid_password', message: tr('Incorrect password', '密碼錯誤') }
   }
-  return loadProfile(data.user.id, data.session.access_token, 'email')
+  return loadProfile(data.user.id, 'email')
 }
 
 // Google Identity Services（accounts.google.com/gsi/client）用到的部分
@@ -100,7 +94,7 @@ export async function renderGoogleButton(el: HTMLElement, locale: 'zh-TW' | 'en'
 export async function signInWithGoogle(token: string, nonce: string): Promise<LoginResult> {
   const { data, error } = await supabase.auth.signInWithIdToken({ provider: 'google', token, nonce })
   if (error || !data.session || !data.user) return { success: false, message: googleRejectMessage() }
-  return loadProfile(data.user.id, data.session.access_token, 'google')
+  return loadProfile(data.user.id, 'google')
 }
 
 /** trigger 擋下時 Supabase 只回「Database error saving new user」，原因統一這樣講 */
@@ -110,7 +104,7 @@ const googleRejectMessage = () =>
     '請使用學校 Google 帳號（@gm／gm1／gm2.usc.edu.tw）登入；只有系學會登記過的帳號能登入，尚未登記請聯繫系學會'
   )
 
-async function loadProfile(userId: string, token: string, provider: 'email' | 'google'): Promise<LoginResult> {
+async function loadProfile(userId: string, provider: 'email' | 'google'): Promise<LoginResult> {
   // 3. 撈 profile（RLS：本人可讀自己）
   const { data: profile, error: profileError } = await supabase
     .from('students')
@@ -140,7 +134,6 @@ async function loadProfile(userId: string, token: string, provider: 'email' | 'g
   return {
     success: true,
     student: { ...toStudent(profile as StudentRow), provider },
-    token,
     expiresIn: EXPIRES_IN
   }
 }

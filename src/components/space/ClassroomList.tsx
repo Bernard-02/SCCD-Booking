@@ -3,12 +3,13 @@
  * 以列表形式顯示教室，類似設備列表
  */
 
-import { BTN } from '@/components/common/btn'
+import { BTN, TIP, TIP_HIDDEN } from '@/components/common/btn'
 import ImageLightbox from '../common/ImageLightbox'
 import React, { useState } from 'react'
 import { useDateSelection } from '../../contexts/DateSelectionContext'
 import { useCart } from '../../hooks/useCart'
 import { useT } from '../../stores/langStore'
+import { useStaggerOnce } from '../../hooks/useStaggerOnce'
 
 interface Classroom {
   id: string
@@ -23,10 +24,14 @@ interface ClassroomListProps {
   onAdd: (id: string) => void
   occupiedIds?: string[] // 你選的區間整段都被佔（粉，不能加）
   partialIds?: string[] // 只佔幾天（橘，點加入開選段 popup，由 SpacePage 處理）
+  onHoldIds?: string[] // 佔著的單押金還沒繳（待繳押金 1；沒繳會自動取消、空出來）
+  ready?: boolean // 佔用查完、看得到了（SpacePage 在那之前用 invisible 藏著），進場動畫等它
 }
 
-const ClassroomList: React.FC<ClassroomListProps> = ({ classrooms, onAdd, occupiedIds = [], partialIds = [] }) => {
+const ClassroomList: React.FC<ClassroomListProps> = ({ classrooms, onAdd, occupiedIds = [], partialIds = [], onHoldIds = [], ready }) => {
   const t = useT()
+  // 第一次看到才一列一列浮上來（同設備清單）；切到編號區、現況再回來不重播
+  const [staggerCls, staggerEvents] = useStaggerOnce('classroom-list', ready)
   const { getCurrentSpaceDates } = useDateSelection()
   const { cart, isSuspended } = useCart()
   const [fullscreenImage, setFullscreenImage] = useState<string | null>(null)
@@ -57,10 +62,11 @@ const ClassroomList: React.FC<ClassroomListProps> = ({ classrooms, onAdd, occupi
       {/* 全螢幕圖片檢視 */}
       {fullscreenImage && <ImageLightbox src={fullscreenImage} alt={t('Classroom image', '教室圖片')} onClose={closeFullscreenImage} />}
 
-      {/* @container 不放在外層：container 會變成 fixed 的定位基準，全螢幕圖片要留在外面 */}
+      {/* @container 不放在外層：container 會變成 fixed 的定位基準，全螢幕圖片要留在外面。
+          容器 < 820 改卡片（card:）；820～880 欄距縮成 16px 才放得下（24px 時表格要 874）（2026-12-18 Bernard） */}
       <div className="@container flex-1 min-h-0 flex flex-col">
       {/* 表頭 - 固定不滾動；卡片模式每格自帶標籤，不顯示 */}
-      <div className="grid grid-cols-[6px_80px_1fr_100px_100px_100px_120px_80px] items-center gap-6 pb-3 border-b border-gray-mid flex-shrink-0 card:hidden">
+      <div className="grid grid-cols-[6px_80px_1fr_100px_100px_100px_120px_80px] items-center gap-6 @min-[820px]:@max-[880px]:gap-x-4 pb-3 border-b border-gray-mid flex-shrink-0 card:hidden">
         {/* 狀態指示器列 */}
         <div></div>
 
@@ -80,7 +86,7 @@ const ClassroomList: React.FC<ClassroomListProps> = ({ classrooms, onAdd, occupi
           {t('Available Qty', '可借數量')}
         </div>
 
-        {/* 保留中數量列 */}
+        {/* 待繳押金列 */}
         <div className="font-english text-xs text-gray-light text-center flex items-center justify-center gap-1">
           <div>
             {t('On Hold', '待繳押金')}
@@ -90,8 +96,8 @@ const ClassroomList: React.FC<ClassroomListProps> = ({ classrooms, onAdd, occupi
               info
             </span>
             {/* Tooltip */}
-            <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-3 px-3 py-2 bg-gray-dark text-white text-xs whitespace-nowrap rounded-xl opacity-0 invisible group-hover:opacity-100 group-hover:visible pointer-events-none z-50">
-              {t('Booked, deposit not paid yet', '已送出但未繳押金的設備')}
+            <div className={`absolute bottom-full left-1/2 -translate-x-1/2 mb-3 px-3 py-2 bg-gray-dark text-white text-xs whitespace-nowrap rounded-xl origin-bottom ${TIP} ${TIP_HIDDEN} pointer-events-none z-50`}>
+              {t('Booked, deposit not paid yet', '已送出但未繳押金的教室')}
             </div>
           </div>
         </div>
@@ -107,17 +113,19 @@ const ClassroomList: React.FC<ClassroomListProps> = ({ classrooms, onAdd, occupi
 
       {classrooms.length > 0 ? (
         // 教室列表 - 可滾動
-        <div className="flex-1 overflow-y-auto">
+        <div className={`flex-1 overflow-y-auto ${staggerCls}`} {...staggerEvents}>
           {classrooms.map(classroom => {
             const inCart = isInCart(classroom.id)
             const occupied = occupiedIds.includes(classroom.id)
             const partial = !occupied && partialIds.includes(classroom.id)
+            // 待繳押金只算整段被佔的：部分時段時「可借 1」講的是空著的那幾天，待繳的單佔的是另外幾天，寫 1 會變成總數 1、可借 1、待繳 1（2026-12-18 Bernard）
+            const onHold = occupied && onHoldIds.includes(classroom.id)
             const isAvailable = !inCart && !occupied
             const statusColor = inCart || occupied ? 'var(--color-pink)' : partial ? 'var(--color-orange)' : 'var(--color-green)'
             return (
               <div
                 key={classroom.id}
-                className="grid grid-cols-[6px_80px_1fr_100px_100px_100px_120px_80px] gap-6 card:grid-cols-[6px_64px_1fr_auto] card:gap-x-3 card:gap-y-2 py-3 border-b border-gray-mid items-center"
+                className="grid grid-cols-[6px_80px_1fr_100px_100px_100px_120px_80px] gap-6 @min-[820px]:@max-[880px]:gap-x-4 card:grid-cols-[6px_64px_1fr_auto] card:gap-x-3 card:gap-y-2 py-3 border-b border-gray-mid items-center"
               >
                 {/* 狀態指示器 - 獨立的 grid 列 */}
                 <div
@@ -161,11 +169,11 @@ const ClassroomList: React.FC<ClassroomListProps> = ({ classrooms, onAdd, occupi
                   {isAvailable ? 1 : 0}
                 </div>
 
-                {/* 保留中數量 - 暫時顯示假數據（卡片模式收掉） */}
+                {/* 待繳押金：整段佔著這間的單押金還沒繳＝1（卡片模式收掉）；有的話白字，整列變灰也看得出來（2026-12-18 Bernard；橘色是部分時段） */}
                 <div className={`font-english text-sm text-center card:hidden ${
-                  !isAvailable ? 'text-gray-mid' : 'text-white'
+                  isAvailable || onHold ? 'text-white' : 'text-gray-mid'
                 }`}>
-                  0
+                  {onHold ? 1 : 0}
                 </div>
 
                 {/* 押金 */}

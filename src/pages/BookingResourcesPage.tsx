@@ -11,6 +11,11 @@ import { useT } from '../stores/langStore'
 import { CATALOG_ENTERED_KEY } from '../utils/storageKeys'
 import { useIsMobile } from '../hooks/useIsMobile'
 
+const FADE_IN = 'group-hover:opacity-100 transition-opacity duration-300'
+// 卡片大小：4:5，高度撐滿右邊那塊，但兩張併排放不下時改照寬度縮（2026-12-18 Bernard 要檢查桌機 RWD：原本只照高度，視窗窄於 1000 右邊那張被切掉）。
+// 右邊那塊是 size container，cqw／cqh＝它的寬高；3rem＝兩張中間的 gap-12
+const CARD_STYLE = { padding: '2rem', aspectRatio: '4/5', width: 'min(calc((100cqw - 3rem) / 2), calc(100cqh * 0.8))' }
+
 const BookingResourcesPage = () => {
   const t = useT()
   const isMobile = useIsMobile()
@@ -33,22 +38,24 @@ const BookingResourcesPage = () => {
 
       {/* 主要內容區域 - 佔滿剩餘空間，Footer 固定在底部 */}
       <main className="flex-1 pt-[calc(var(--gutter)+4rem)] flex flex-col overflow-hidden relative">
-        <div className="container flex flex-1 gap-6 overflow-hidden items-stretch pb-20 pt-12">
+        {/* 標題與卡片之間至少 48px＝兩張卡片中間的距離（2026-12-18 Bernard：原本 24px，卡片照寬度縮小時貼得太近） */}
+        <div className="container flex flex-1 gap-12 overflow-hidden items-stretch pb-20 pt-12">
           {/* 左側標題 */}
           <div className="flex-shrink-0 overflow-hidden">
             <h1 className="text-white text-xl mb-6">{t('Category', '類別')}</h1>
           </div>
 
-          {/* 右側：兩個卡片橫向排列，高度自適應 */}
-          <div className="flex gap-12 flex-1 items-end justify-end">
+          {/* 右側：兩個卡片橫向排列，大小跟著這塊的寬高（CARD_STYLE） */}
+          {/* 卡片頂端對齊標題（2026-12-18 Bernard：原本貼下緣，照寬度縮小時上面空一截）；靠右 */}
+          <div className="flex gap-12 flex-1 min-w-0 items-start justify-end [container-type:size]">
             {/* 空間卡片 */}
             <Link
               to="/space"
-              {...slideIn('space', 'card-slide-in', 'border-[1.5px] border-white relative overflow-hidden rounded-2xl group cursor-pointer block h-full hover:border-transparent')}
-              style={{ padding: '2rem', aspectRatio: '4/5' }}
+              {...slideIn('space', 'card-slide-in', 'border-[1.5px] border-white relative overflow-hidden rounded-2xl group cursor-pointer block hover:border-transparent')}
+              style={CARD_STYLE}
             >
-              {/* 背景圖片 */}
-              <div className="absolute inset-0 opacity-0 group-hover:opacity-100">
+              {/* 背景圖片：hover 不加 fade 的例外——滑過去淡入、滑走淡出，各 0.3 秒（2026-12-13 Bernard） */}
+              <div className={`absolute inset-0 opacity-0 ${FADE_IN}`}>
                 <img
                   src="/Images/Space Image.webp"
                   alt="Space"
@@ -57,7 +64,7 @@ const BookingResourcesPage = () => {
               </div>
               {/* Gradient overlay */}
               <div
-                className="absolute inset-0 opacity-0 group-hover:opacity-100 bg-linear-to-t from-black/80 to-transparent"
+                className={`absolute inset-0 opacity-0 ${FADE_IN} bg-linear-to-t from-black/80 to-transparent`}
               ></div>
               {/* 文字內容 */}
               <div className="relative z-10 h-full flex flex-col justify-end">
@@ -68,11 +75,11 @@ const BookingResourcesPage = () => {
             {/* 設備卡片 */}
             <Link
               to="/equipment"
-              {...slideIn('equipment', 'card-slide-in', 'border-[1.5px] border-white relative overflow-hidden rounded-2xl group cursor-pointer block h-full hover:border-transparent')}
-              style={{ padding: '2rem', aspectRatio: '4/5' }}
+              {...slideIn('equipment', 'card-slide-in', 'border-[1.5px] border-white relative overflow-hidden rounded-2xl group cursor-pointer block hover:border-transparent')}
+              style={CARD_STYLE}
             >
               {/* 背景圖片 */}
-              <div className="absolute inset-0 opacity-0 group-hover:opacity-100">
+              <div className={`absolute inset-0 opacity-0 ${FADE_IN}`}>
                 <img
                   src="/Images/Extension Cord.webp"
                   alt="Equipment"
@@ -81,7 +88,7 @@ const BookingResourcesPage = () => {
               </div>
               {/* Gradient overlay */}
               <div
-                className="absolute inset-0 opacity-0 group-hover:opacity-100 bg-linear-to-t from-black/80 to-transparent"
+                className={`absolute inset-0 opacity-0 ${FADE_IN} bg-linear-to-t from-black/80 to-transparent`}
               ></div>
               {/* 文字內容 */}
               <div className="relative z-10 h-full flex flex-col justify-end">

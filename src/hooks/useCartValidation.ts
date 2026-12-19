@@ -46,7 +46,8 @@ interface UseCartValidationResult {
   cartValidation: BaseResult
   expiredOrdersValidation: ExpiredResult
   stockAvailabilityValidation: StockResult
-  bookingDetailsValidation: BaseResult
+  /** missing＝還沒填好借用資訊的訂單（cartGroupKey）：兩張單只填了一張時，清單頁點名是哪一張 */
+  bookingDetailsValidation: BaseResult & { missing: string[] }
   singleOrderValidation: BaseResult
   littleLimitValidation: BaseResult
 }
@@ -143,8 +144,8 @@ export const useCartValidation = ({
       if (outOfStockItems.length > 0) {
         return {
           valid: false,
-          message: '清單裡有東西已被借走，請調整數量或移除',
-          detail: 'Some items in your list have been taken. Please adjust the quantity or remove them',
+          message: '清單裡有東西已無庫存，請移除',
+          detail: 'Some items in your list are out of stock. Please remove them',
           outOfStockItems
         }
       }
@@ -153,7 +154,7 @@ export const useCartValidation = ({
     })()
 
     // 借用資訊填寫檢查
-    const bookingDetailsValidation: BaseResult = (() => {
+    const bookingDetailsValidation: BaseResult & { missing: string[] } = (() => {
       const groups = groupByOrder(cart)
       const missing: string[] = []
       for (const [key, items] of Object.entries(groups)) {
@@ -165,17 +166,18 @@ export const useCartValidation = ({
           !!d?.pickupSlot && !!d.depositDate && !!d.depositSlot && slotEnd(d.depositDate, d.depositSlot) > new Date()
         )
         if (!d || !slotsOk) {
-          missing.push(`${items[0].startDate} - ${items[0].endDate}`)
+          missing.push(key)
         }
       }
       if (missing.length > 0) {
         return {
           valid: false,
           message: '請完成所有訂單的借用資訊填寫（大量設備需選繳押金與取件時段，已過的時段請重選）',
-          detail: 'Please complete booking details for all orders'
+          detail: 'Please complete booking details for all orders',
+          missing
         }
       }
-      return { valid: true, message: '', detail: '' }
+      return { valid: true, message: '', detail: '', missing }
     })()
 
     // 小量設備 9 件：加入時已擋，但減少數量可能拆散組合讓件數變多（整組算 1 件），送單前再攔一次

@@ -18,7 +18,7 @@ export const toDateKey = (d: Date): string => {
   return `${d.getFullYear()}-${m}-${dd}`
 }
 
-/** 最早可選起租日：大量設備今天＋3 天，其餘今天、過了今天最後營業時間是明天（minEndDate）（rental-rules §2；server 端 submit_orders 同檢查） */
+/** 最早可選起租日：大量設備今天＋3 天，其餘＝學會下一個還有班的日子（minEndDate）（rental-rules §2；server 端 submit_orders 同檢查） */
 export const minStartDate = (category: 'equipment' | 'space', bookingType: string, now: Date = new Date()): Date => {
   if (category !== 'equipment' || bookingType !== 'mass-personal') return minEndDate(now)
   const d = new Date(now.getFullYear(), now.getMonth(), now.getDate())
@@ -92,7 +92,7 @@ export const closedRun = <T extends { day: string; reason: string | null; kind?:
 }
 
 /** 是否為公休日（週六日或整天公休） */
-export const isOffDay = (date: Date, closedDates: ReadonlySet<string>): boolean => {
+const isOffDay = (date: Date, closedDates: ReadonlySet<string>): boolean => {
   const day = date.getDay()
   return day === 0 || day === 6 || closedDates.has(toDateKey(date))
 }
@@ -104,7 +104,7 @@ export const shiftClosed = (day: string, shift: Exclude<ClosedShift, 'all'>, clo
 /**
  * 午班、晚班幾點結束：同後台營業時間頁寫死的 SHIFTS（AdminHoursPage），server 端 submit_orders 也寫同樣的時間——學會改時間三處一起改
  */
-export const SHIFT_END: Record<Exclude<ClosedShift, 'all'>, string> = { noon: '13:00', evening: '19:00' }
+const SHIFT_END: Record<Exclude<ClosedShift, 'all'>, string> = { noon: '13:00', evening: '19:00' }
 
 /** 那一班是不是已經過了：今天以前的日子，或今天而且過了結束時間。分時段的設備（雷切機）過了的班不能借，只能借之後的（server 端同規則：submit_orders） */
 export const shiftPassed = (day: string, shift: Exclude<ClosedShift, 'all'>, now: Date = new Date()): boolean => {
@@ -117,21 +117,24 @@ let knownClosed: ReadonlySet<string> = new Set()
 export const rememberClosedDates = (closedDates: ReadonlySet<string>) => { knownClosed = closedDates }
 
 /**
- * 最早可借的日子，起租日、歸還日都看它（設備、空間都一樣）：過了今天的最後營業時間，今天已經沒辦法取件、歸還，最早明天——
- * 歸還日 Bernard 2026-11-14（不然隔天取件當下就逾期）、起租日 2026-12-07。
- * 最後營業時間跟著學會的班（2026-12-07 Bernard）：晚班有開 19:00、晚班休息只開午班 13:00、兩班都沒開（週六日、整天公休）今天整天都不能借。
- * server 端 submit_orders 同檢查
+ * 最早可借的日子＝學會下一個還有班的日子，起租日、歸還日都看它（設備、空間都一樣；2026-12-08 Bernard）：
+ * 今天還有沒結束的班（午班 13:00、晚班 19:00，休息的班不算）就是今天，否則往後找第一個有開班的日子——
+ * 週一～四關門後＝明天、週五關門後與週六日＝週一、連假＝假期後第一天。起租日之前沒有班可以繳押金取件，選了也只會在清單裡過期。
+ * （歸還日 2026-11-14、起租日 2026-12-07 起看這條。）server 端 submit_orders 同檢查
  */
 export const minEndDate = (now: Date = new Date(), closedDates: ReadonlySet<string> = knownClosed): Date => {
-  const today = toDateKey(now)
-  const last = (['evening', 'noon'] as const).find(s => !shiftClosed(today, s, closedDates))
   const d = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  if (!last || shiftPassed(today, last, now)) d.setDate(d.getDate() + 1)
+  // ponytail: 最多往後找 60 天，公休不會連續那麼久；找不到就回第 60 天
+  for (let i = 0; i < 60; i++) {
+    const day = toDateKey(d)
+    if ((['noon', 'evening'] as const).some(s => !shiftClosed(day, s, closedDates) && !shiftPassed(day, s, now))) break
+    d.setDate(d.getDate() + 1)
+  }
   return d
 }
 
 /**
- * 清單裡這個時段要重選日期：起租日已經借不了——過去了，或過了今天最後營業時間還是今天（minEndDate）。
+ * 清單裡這個時段要重選日期：起租日早於學會下一個還有班的日子（minEndDate）——過去了、關門後還是今天、週末選的週末。
  * 歸還日不會早於起租日，看起租日就夠。清單頁與日期列的「已過期」都看這個
  */
 export const periodExpired = (startDate: string, now: Date = new Date()): boolean => {

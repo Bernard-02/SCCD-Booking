@@ -4,7 +4,6 @@ import { ADMIN_SESSION_MS, isLoginExpired, type LoginData } from './authStorage'
 const DAY = 24 * 60 * 60 * 1000
 const login = (role: 'student' | 'admin'): LoginData => ({
   student: { role } as LoginData['student'],
-  token: '',
   loginTime: 0,
   expiresIn: 30 * DAY,
   rememberMe: false

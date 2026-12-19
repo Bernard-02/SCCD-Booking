@@ -6,8 +6,9 @@
 /* Tailwind CSS v4 - 使用 @import 指令 */
 @import "tailwindcss";
 
-/* 清單列（EquipmentGrid／ClassroomList）塞不下表格時改卡片：看容器寬不看視窗，左欄多寬都準；父層要有 @container */
-@custom-variant card (@container (width < 940px));
+/* 清單列（EquipmentGrid／ClassroomList）塞不下表格時改卡片：看容器寬不看視窗，左欄多寬都準；父層要有 @container。
+   820（2026-12-18 Bernard：原本 940，1123 寬的視窗容器 838 被切成卡片看不到表頭）；820～940 兩邊各自把欄寬收緊才放得下 */
+@custom-variant card (@container (width < 820px));
 /* 視窗偏方或直立（寬高比 < 5:4）：後台 A5F 編號區改上下排，地圖才放得大；地圖約 1:1，算過 1280～1920 寬交叉點都在 1.25 附近 */
 @custom-variant tall (@media (max-aspect-ratio: 5/4));
 

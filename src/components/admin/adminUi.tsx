@@ -4,11 +4,11 @@
  * 改狀態語彙時兩邊要一起動。
  */
 
-import { BADGE, BTN, BTN_INVERT, BTN_OUTLINE, BTN_TOOL, CHIP, DIALOG_CTA } from '@/components/common/btn'
+import { BADGE, BTN, BTN_INVERT, BTN_OUTLINE, BTN_TOOL, CHIP, DIALOG_CTA, TAP } from '@/components/common/btn'
 import { NAV_HOVER } from '@/components/common/navItem'
 import CloseButton from '../common/CloseButton'
-import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { useDialogExit } from '@/hooks/useDialogExit'
+import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useDialogExit, usePopExit } from '@/hooks/useDialogExit'
 import { useEscClose } from '@/hooks/useEscClose'
 import { createPortal } from 'react-dom'
 import Calendar from '../Calendar'
@@ -299,7 +299,6 @@ export const SelectControls: React.FC<{
  */
 export const FormDialog: React.FC<{
   title: string
-  subtitle?: React.ReactNode
   confirmZh?: string
   busy?: boolean
   canConfirm?: boolean
@@ -308,7 +307,7 @@ export const FormDialog: React.FC<{
   /** 左圖右表單這類較寬的內容 */
   wide?: boolean
   children: React.ReactNode
-}> = ({ title, subtitle, confirmZh = '確定', busy, canConfirm = true, onConfirm, onCancel, wide, children }) => {
+}> = ({ title, confirmZh = '確定', busy, canConfirm = true, onConfirm, onCancel, wide, children }) => {
   useEscClose(true, onCancel)
   const ok = canConfirm && !busy
   useEnterConfirm(true, onConfirm, ok)
@@ -327,7 +326,6 @@ export const FormDialog: React.FC<{
         <CloseButton onClick={onCancel} className="absolute top-6 right-6" />
         <div className="px-6 pt-6 pr-14">
           <h2 className="text-sm text-white font-normal">{title}</h2>
-          {subtitle && <p className="text-xs text-gray-light mt-1">{subtitle}</p>}
         </div>
         <div className="px-6 pt-5 pb-6 flex flex-col gap-4">{children}</div>
         <div className="px-6 pb-6 flex justify-end items-center gap-6 text-xs">
@@ -386,8 +384,9 @@ function useDismiss(open: boolean, btnRef: React.RefObject<HTMLElement>, menuRef
   }, [open])
 }
 
-/** meta＝選項右邊的灰字欄（例：可借數量），配 Select 的 columns 在清單頂端寫欄位名稱（2026-12-04 Bernard：比寫在名稱後面的括號好讀） */
-export interface SelectOption<V> { value: V; label: React.ReactNode; disabled?: boolean; group?: string; meta?: React.ReactNode }
+/** meta＝選項右邊的灰字欄（例：可借數量），配 Select 的 columns 在清單頂端寫欄位名稱（2026-12-04 Bernard：比寫在名稱後面的括號好讀）。
+ *  icon＝選項前面的 Material icon、danger＝紅字（動作選單用，例：前台訂單卡的 ⋯ 裡的取消訂單） */
+export interface SelectOption<V> { value: V; label: React.ReactNode; disabled?: boolean; group?: string; meta?: React.ReactNode; icon?: string; danger?: boolean }
 
 export function Select<V extends string | number>({
   value, options, onChange, placeholder = '請選擇', disabled, icon, filled, more, searchable, columns,
@@ -402,7 +401,7 @@ export function Select<V extends string | number>({
   icon?: string
   /** 工具列樣式：灰底無框，展開＝白底黑字（同狀態分頁的選中膠囊），清單對齊按鈕右緣；預設是表單用的透明底灰框（跟著容器底色：對話框 gray-darker、頁面黑） */
   filled?: boolean
-  /** 動作選單：觸發鈕只有 ⋯ icon（36×36） */
+  /** 動作選單：觸發鈕只有 ⋯ icon。加 filled＝灰底 36×36（後台訂單頁）；不加＝純 icon、跟著外層字色（前台訂單卡，2026-12-13 Bernard） */
   more?: boolean
   /** 清單頂端放搜尋框過濾選項 */
   searchable?: boolean
@@ -421,7 +420,9 @@ export function Select<V extends string | number>({
   const [query, setQuery] = useState('')
   const [pos, setPos] = useState<React.CSSProperties>({})
   const btnRef = useRef<HTMLButtonElement>(null)
-  const menuRef = useRef<HTMLUListElement>(null)
+  const menuRef = useRef<HTMLUListElement | null>(null)
+  const exitRef = usePopExit() // 收起時縮回去
+  const setMenu = useCallback((el: HTMLUListElement | null) => { menuRef.current = el; exitRef(el) }, [exitRef])
   const listId = useId()
   const selected = options.find(o => o.value === value)
   // 搜尋中只列符合的（label 是字串才比得了，JSX label 的選項搜尋時一律不顯示）
@@ -435,8 +436,8 @@ export function Select<V extends string | number>({
     const below = window.innerHeight - r.bottom
     // 工具列的下拉在頁面右側，清單對齊按鈕右緣，選項比按鈕寬也不會超出內容區；表單的對齊左緣
     // 表單的清單跟按鈕一樣寬，名稱太長就換行（2026-12-04 Bernard）；工具列、表格裡的小下拉（xs）按鈕窄，清單可以比按鈕寬
-    const w = filled || size === 'xs' ? { minWidth: r.width } : { width: r.width }
-    const x = filled ? { right: document.documentElement.clientWidth - r.right } : { left: r.left }
+    const w = filled || more || size === 'xs' ? { minWidth: r.width } : { width: r.width }
+    const x = filled || more ? { right: document.documentElement.clientWidth - r.right } : { left: r.left }
     setPos(below < menuH + 8 && r.top > below
       ? { ...x, bottom: window.innerHeight - r.top + 4, ...w }
       : { ...x, top: r.bottom + 4, ...w })
@@ -502,7 +503,9 @@ export function Select<V extends string | number>({
         aria-controls={open ? listId : undefined}
         aria-activedescendant={open && active >= 0 ? `${listId}-${active}` : undefined}
         aria-label={ariaLabel}
-        className={`relative inline-flex items-center ${more ? 'w-9 h-9 justify-center' : `${size === 'xs' ? 'h-7 text-2xs pr-7' : 'h-9 text-xs pr-9'} ${
+        title={more ? ariaLabel : undefined}
+        // 純 icon 的 ⋯：同卡片上其他 icon 鈕（TAP 撐到 44、hover 50%，開著＝active 不加 hover），字色跟外層
+        className={more && !filled ? `relative inline-flex items-center outline-none ${TAP} ${open ? 'cursor-pointer' : BTN} ${className}` : `relative inline-flex items-center ${more ? 'w-9 h-9 justify-center' : `${size === 'xs' ? 'h-7 text-2xs pr-7' : 'h-9 text-xs pr-9'} ${
           icon ? 'pl-2 gap-1.5' : size === 'xs' ? 'pl-2' : 'pl-3'
         }`} rounded-lg text-left outline-none whitespace-nowrap ${
           filled
@@ -511,7 +514,7 @@ export function Select<V extends string | number>({
         } ${className}`}
       >
         {more ? (
-          <span className="material-symbols-outlined" style={{ fontSize: '20px' }} aria-hidden="true">more_horiz</span>
+          <span className="material-symbols-outlined" style={filled ? { fontSize: '20px' } : undefined} aria-hidden="true">more_horiz</span>
         ) : (
           <>
             {icon && <span className="material-symbols-outlined opacity-70" style={{ fontSize: '18px' }} aria-hidden="true">{icon}</span>}
@@ -527,13 +530,14 @@ export function Select<V extends string | number>({
       </button>
       {open && createPortal(
         <ul
-          ref={menuRef}
+          ref={setMenu}
           id={listId}
           role="listbox"
-          style={pos}
+          // 放大的起點＝靠按鈕的那一角（往上開＝下緣、對齊右緣＝右邊）
+          style={{ ...pos, transformOrigin: `${pos.bottom !== undefined ? 'bottom' : 'top'} ${pos.right !== undefined ? 'right' : 'left'}` }}
           // 外框 16px（下拉選單＝彈窗那級，2026-12-01）、框 1.5px＝彈窗（2026-12-06 Bernard）；內距 8px（同日從 4px 加大），
           // 裡面的選項與搜尋框 8px＝外框 16px − 內距 8px（圓框裡的圓框，CLAUDE.md 圓角規則）
-          className={`fixed z-[10000] max-h-80 overflow-y-auto p-2 ${searchable || columns ? 'pt-0' : ''} bg-gray-darker border-[1.5px] border-gray-mid rounded-2xl text-xs`}
+          className={`pop-in fixed z-[10000] max-h-80 overflow-y-auto p-2 ${searchable || columns ? 'pt-0' : ''} bg-gray-darker border-[1.5px] border-gray-mid rounded-2xl text-xs`}
         >
           {/* 欄位名稱：同搜尋框釘在上面（有搜尋框就接在它下面）；右邊那欄與選項的 meta 同寬 64、置中（2026-12-04 Bernard：數字對中間，不靠右；右緣扣掉打勾 16＋間距 8） */}
           {columns && !searchable && (
@@ -583,11 +587,15 @@ export function Select<V extends string | number>({
                 onMouseEnter={() => !o.disabled && setActive(i)}
                 onMouseDown={e => e.preventDefault()} // 不搶走觸發鈕的焦點
                 onClick={() => choose(o)}
-                className={`flex items-center justify-between gap-6 pl-3 pr-2 py-2 rounded-lg whitespace-nowrap ${
-                  o.disabled ? 'text-white opacity-20 cursor-not-allowed' : 'text-white cursor-pointer'
-                } ${i === active ? 'bg-white/10' : ''}`}
+                className={`flex items-center justify-between gap-6 ${o.icon ? 'pl-2' : 'pl-3'} pr-2 py-2 rounded-lg whitespace-nowrap ${
+                  o.danger ? 'text-error' : 'text-white'
+                } ${o.disabled ? 'opacity-20 cursor-not-allowed' : 'cursor-pointer'} ${i === active ? 'bg-white/10' : ''}`}
               >
-                <span className="whitespace-normal">{o.label}</span>
+                {/* 有 icon 的選項左邊少 4px（Material icon 自帶留白，CLAUDE.md） */}
+                <span className="flex items-center gap-2 whitespace-normal">
+                  {o.icon && <span className="material-symbols-outlined" style={{ fontSize: '20px' }} aria-hidden="true">{o.icon}</span>}
+                  {o.label}
+                </span>
                 <span className="shrink-0 flex items-center gap-2">
                   {o.meta != null && <span className="w-16 text-center text-gray-light font-english">{o.meta}</span>}
                   <span
@@ -607,7 +615,7 @@ export function Select<V extends string | number>({
 }
 
 /** FilterMenu 的一組條件（都是多選）。selected 空的＝不篩（全部） */
-export interface FilterGroup {
+interface FilterGroup {
   key: string
   label: React.ReactNode
   icon?: string
@@ -636,7 +644,9 @@ export function FilterMenu({ groups, onReset, resetText = '重置', className = 
   const [active, setActive] = useState(groups[0].key) // 右欄現在列的那一組
   const [pos, setPos] = useState({ top: 0, right: 0, listMax: 0 })
   const btnRef = useRef<HTMLButtonElement>(null)
-  const menuRef = useRef<HTMLDivElement>(null)
+  const menuRef = useRef<HTMLDivElement | null>(null)
+  const exitRef = usePopExit() // 收起時縮回去
+  const setMenu = useCallback((el: HTMLDivElement | null) => { menuRef.current = el; exitRef(el) }, [exitRef])
   const filtering = groups.some(g => g.selected.size > 0)
   const group = groups.find(g => g.key === active) ?? groups[0]
   const close = () => setOpen(false)
@@ -698,14 +708,15 @@ export function FilterMenu({ groups, onReset, resetText = '重置', className = 
         // 外框同 Select 的清單：gray-darker、1.5px 框、16px 圓角、內距 8px、裡面 8px 圓角。
         // 兩欄時 112＋176：375 寬的手機扣掉兩邊 16px 剛好放得下（英文的組名、選項也量過）
         <div
-          ref={menuRef}
+          ref={setMenu}
           style={{ top: pos.top, right: pos.right }}
           onKeyDown={onKeyDown}
-          className={`fixed z-[10000] flex p-2 bg-gray-darker border-[1.5px] border-gray-mid rounded-2xl text-xs ${groups.length > 1 ? '' : 'w-60'}`}
+          className={`pop-in origin-top-right fixed z-[10000] flex p-2 bg-gray-darker border-[1.5px] border-gray-mid rounded-2xl text-xs ${groups.length > 1 ? '' : 'w-60'}`}
         >
           {groups.length > 1 && (
-            // 左欄：選中的那組 gray-dark 底；沒選中的 hover＝選中的樣子
-            <div className="w-28 shrink-0 flex flex-col pr-2 mr-2 border-r border-gray-mid">
+            // 左欄：選中的那組 gray-dark 底；沒選中的 hover＝選中的樣子。
+            // 列之間 4px（同設備頁的分類膠囊）：選中＋滑過的兩列都是灰底，貼著會黏成一塊（2026-12-18 Bernard）
+            <div className="w-28 shrink-0 flex flex-col gap-1 pr-2 mr-2 border-r border-gray-mid">
               {groups.map(g => (
                 <button
                   key={g.key}
@@ -744,7 +755,7 @@ const parseKey = (k: string) => {
 }
 const fmtKey = (k: string) => k.replace(/-/g, '/')
 const FAR_PAST = new Date(2020, 0, 1) // 篩過去的訂單，不受前台「今天以後」的限制
-const popoverCls = 'absolute left-0 right-0 top-full mt-1 z-20 p-4 bg-gray-darker border-[1.5px] border-gray-mid rounded-2xl'
+const popoverCls = 'pop-in origin-top absolute left-0 right-0 top-full mt-1 z-20 p-4 bg-gray-darker border-[1.5px] border-gray-mid rounded-2xl'
 
 // 點外面／Esc 收起（Esc 不往外傳，開在對話框裡不會連對話框一起關）
 const useCloseOnOutside = (open: boolean, setOpen: (v: boolean) => void, ref: React.RefObject<HTMLElement>) => {
@@ -782,11 +793,10 @@ const DateTrigger: React.FC<{ value: string; placeholder: string; open: boolean;
   </button>
 )
 
-export const DatePicker: React.FC<{ value: string; onChange: (v: string) => void; className?: string }> = ({
-  value, onChange, className = ''
-}) => {
+export const DatePicker: React.FC<{ value: string; onChange: (v: string) => void }> = ({ value, onChange }) => {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
+  const exitRef = usePopExit() // 收起時縮回去
   useCloseOnOutside(open, setOpen, ref)
   const d = value ? parseKey(value) : null
   // 兩顆按鈕（同後台工具列：灰底無框；hover 與展開中＝白底黑字）：左＝月曆 icon、右＝日期；點哪顆都開同一個月曆
@@ -795,7 +805,7 @@ export const DatePicker: React.FC<{ value: string; onChange: (v: string) => void
   }`
   const toggle = () => setOpen(v => !v)
   return (
-    <div ref={ref} className={`relative flex items-center gap-2 ${className}`}>
+    <div ref={ref} className="relative flex items-center gap-2">
       <button type="button" onClick={toggle} aria-label="選擇日期" aria-haspopup="dialog" aria-expanded={open} className={`${btnCls} w-9 justify-center`}>
         <span className="material-symbols-outlined" style={{ fontSize: '18px' }} aria-hidden="true">date_range</span>
       </button>
@@ -803,7 +813,7 @@ export const DatePicker: React.FC<{ value: string; onChange: (v: string) => void
         {value ? fmtKey(value) : '選擇日期'}
       </button>
       {open && (
-        <div role="dialog" className={popoverCls}>
+        <div ref={exitRef} role="dialog" className={popoverCls}>
           {/* 起迄傳同一天＝單日選取；月曆在「已有完整區間」時點任一天會回傳新起日，拿它當選到的日期 */}
           <Calendar
             isMobile
@@ -827,6 +837,7 @@ export const DateRangePicker: React.FC<{
 }> = ({ from, to, onChange }) => {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
+  const exitRef = usePopExit() // 收起時縮回去
   useCloseOnOutside(open, setOpen, ref)
   const toggle = () => setOpen(v => !v)
   return (
@@ -835,7 +846,7 @@ export const DateRangePicker: React.FC<{
       <span className="text-gray-mid">–</span>
       <DateTrigger value={to} placeholder="結束" open={open} onClick={toggle} className="w-36" />
       {open && (
-        <div role="dialog" className={popoverCls}>
+        <div ref={exitRef} role="dialog" className={popoverCls}>
           <Calendar
             isMobile
             variant="compact"
@@ -867,14 +878,14 @@ const IMAGE_ACCEPT = 'image/jpeg,image/png'
  * size＝邊長 px（預設 40，清單用）；caption＝圖下方與圖等寬的灰底按鈕（左相機 icon＋文字，對話框用），點鈕同樣開檔案選擇。
  */
 export const ImagePicker: React.FC<{
-  src: string | null; alt: string; busy?: boolean; onPick: (file: File) => void; size?: number; caption?: string
-}> = ({ src, alt, busy, onPick, size = 40, caption }) => {
+  src: string | null; alt: string; onPick: (file: File) => void; size?: number; caption?: string
+}> = ({ src, alt, onPick, size = 40, caption }) => {
   const big = size > 40
   const radius = big ? 'rounded-xl' : 'rounded-lg'
   return (
     <label
       title={src ? '更換圖片' : '選擇圖片'}
-      className={`group flex flex-col gap-3 cursor-pointer ${busy ? 'opacity-20 pointer-events-none' : ''}`}
+      className="group flex flex-col gap-3 cursor-pointer"
       style={{ width: size }}
     >
       <span className={`relative block ${radius} focus-within:ring-1 focus-within:ring-white`} style={{ height: size }}>

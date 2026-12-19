@@ -6,9 +6,10 @@
  * 訂單型別與日期格式化也放這裡，ProfilePage／OrderReceipt 共用。
  */
 
-import React from 'react'
-import { CHIP } from '@/components/common/btn'
-import { formatDate, getBlockArea, getBlockImage, sortBlockIds } from '../cart/cartHelpers'
+import React, { useState } from 'react'
+import { BTN, CHIP } from '@/components/common/btn'
+import Collapse from '../common/Collapse'
+import { AREA_INLINE, formatDate, getBlockArea, getBlockImage, sortBlockIds } from '../cart/cartHelpers'
 import { useAreaName } from '../../services/contentService'
 import { useT } from '../../stores/langStore'
 import { useBundles, useItemImages, useItemName } from '../../services/equipmentService'
@@ -22,8 +23,6 @@ interface ReceiptItem {
   category: 'equipment' | 'space-block' | 'classroom'
   quantity: number
   deposit: number
-  startDate: string
-  endDate: string
   image: string
   bookingType?: 'little' | 'mass-personal' | 'mass-group'
   changedAt?: string | null  // 送單後改過（修改訂單）
@@ -84,9 +83,9 @@ const Thumb: React.FC<{ src: string; alt: string }> = ({ src, alt }) => (
   </div>
 )
 
-// 分組標題列：名稱＋總數＋總押金（押金上限 5,000）
+// 分組標題列：名稱＋總數＋總押金（押金上限 5,000）。下距 12px＝品項列的上下距、「單件／組合」小標的下距（2026-12-15 Bernard：原本 8px 太擠）
 const GroupHeader: React.FC<{ label: string; count: number; deposit: number }> = ({ label, count, deposit }) => (
-  <div className="grid grid-cols-[1fr_60px_100px] max-md:grid-cols-[1fr_auto_auto] gap-4 pb-2 text-sm">
+  <div className="grid grid-cols-[1fr_60px_100px] max-md:grid-cols-[1fr_auto_auto] gap-4 pb-3 text-sm">
     <span>{label}</span>
     <span className="text-center font-english">{count}</span>
     <span className="font-english text-right">NT$ {Math.min(deposit, 5000).toLocaleString()}</span>
@@ -109,6 +108,13 @@ const OrderDetail: React.FC<{ receipt: Receipt; itemsOnly?: boolean }> = ({ rece
     .filter(i => i.category === 'space-block')
     .forEach(i => { (blocksByArea[getBlockArea(i.id)] ??= []).push(i) })
   const spaceCount = classrooms.length + Object.values(blocksByArea).flat().length
+  // 編號區格子多、收起來的那幾區，點開的（預設收著）
+  const [openAreas, setOpenAreas] = useState<Set<string>>(new Set())
+  const toggleArea = (area: string) => setOpenAreas(s => {
+    const next = new Set(s)
+    if (!next.delete(area)) next.add(area)
+    return next
+  })
 
   // 日期、押金、借用者（本人）、預約時段在摘要列已看得到，這裡只放摘要沒有的
   // 第三欄＝值的字型：時間用英文字距、使用原因是中文
@@ -190,19 +196,41 @@ const OrderDetail: React.FC<{ receipt: Receipt; itemsOnly?: boolean }> = ({ rece
               count={spaceCount}
               deposit={receipt.items.filter(i => i.category !== 'equipment').reduce((s, i) => s + i.deposit, 0)}
             />}
+            {/* 品項另包一層（同設備）：ROW 的 first:pt-0 才吃得到，表頭到第一列的距離跟設備一樣（2026-12-15 Bernard：原本多 12px） */}
+            <div>
             {Object.entries(blocksByArea).map(([area, blocks]) => {
               const blockIds = sortBlockIds(blocks.map(b => b.id))
-              // 整區都借（這區開放的格子全在單裡）＝寫「全部」；不然列編號，太長最多 3 行、其餘在格子裡捲（2026-12-01 Bernard）
+              // 整區都借（這區開放的格子全在單裡）＝寫「全部」；超過 AREA_INLINE 格寫「中庭（48 格）」＋chevron，點了在名稱下面展開是哪幾格
+              // （2026-12-18 Bernard，同清單 CartList；原本最多 3 行、其餘在格子裡捲）；格子少照舊直接列
               const areaIds = Object.keys(spaceBlocks).filter(id => getBlockArea(id) === area)
               const whole = areaIds.length > 0 && areaIds.every(id => blockIds.includes(id))
+              const fold = !whole && blockIds.length > AREA_INLINE
               return (
                 <div key={area} className={ROW}>
                   <Thumb src={images[blocks[0].id] || getBlockImage(blocks[0].id)} alt={areaName(area)} />
-                  <div className="max-h-[3lh] overflow-y-auto">
-                    {areaName(area)}{t(' (', '（')}
-                    {whole ? t('All', '全部') : <span className="font-english">{blockIds.join(t(', ', '、'))}</span>}
-                    {t(')', '）')}
-                  </div>
+                  {fold ? (
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => toggleArea(area)}
+                        aria-expanded={openAreas.has(area)}
+                        className={`flex items-center gap-1 text-left ${BTN}`}
+                      >
+                        {areaName(area)}{t(' (', '（')}<span className="font-english">{blockIds.length}</span>{t(' blocks)', ' 格）')}
+                        <span className={`material-symbols-outlined transition-transform duration-300 ${openAreas.has(area) ? 'rotate-180' : ''}`} style={{ fontSize: '20px' }} aria-hidden="true">expand_more</span>
+                      </button>
+                      {/* 灰的寫法同組合的零件（opacity-50：展開的訂單卡是白底） */}
+                      <Collapse open={openAreas.has(area)}>
+                        <p className="pt-1 text-2xs opacity-50 font-english">{blockIds.join(t(', ', '、'))}</p>
+                      </Collapse>
+                    </div>
+                  ) : (
+                    <div>
+                      {areaName(area)}{t(' (', '（')}
+                      {whole ? t('All', '全部') : <span className="font-english">{blockIds.join(t(', ', '、'))}</span>}
+                      {t(')', '）')}
+                    </div>
+                  )}
                   <div className="text-center font-english">{blocks.length}</div>
                   <div className="font-english">NT$ {blocks.reduce((s, b) => s + b.deposit, 0).toLocaleString()}</div>
                 </div>
@@ -216,6 +244,7 @@ const OrderDetail: React.FC<{ receipt: Receipt; itemsOnly?: boolean }> = ({ rece
                 <div className="font-english">NT$ {item.deposit.toLocaleString()}</div>
               </div>
             ))}
+            </div>
           </div>
         )}
       </div>

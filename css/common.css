@@ -21,6 +21,12 @@
     background-color: var(--color-white);
     color: var(--color-black);
   }
+  /* 圖片不給存（2026-12-18 Bernard）：不能拖出去、手機長按不跳「儲存影像」選單；右鍵在 main.tsx 擋。
+     只是擋一般操作，截圖、開發者工具照樣拿得到 */
+  img {
+    -webkit-user-drag: none;
+    -webkit-touch-callout: none;
+  }
 }
 
 /* 自定義checkbox樣式 */

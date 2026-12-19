@@ -7,12 +7,9 @@ export interface Equipment {
   category: string
   location?: string // 存放地點（後台大量設備核對單用）
   name: string
-  status: string
   mainImage: string
   originalQuantity: number
-  availableQuantity: number
   deposit: number
-  description: string
 }
 
 export type EquipmentData = Record<string, Equipment>

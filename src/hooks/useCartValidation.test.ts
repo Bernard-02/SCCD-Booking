@@ -135,6 +135,8 @@ describe('借用資訊', () => {
       'equipment_2099-01-01_2099-01-03': { reason: '課堂作業' }
     })
     expect(bookingDetailsValidation.valid).toBe(false)
+    // 清單頁點名沒填的那一張
+    expect(bookingDetailsValidation.missing).toEqual(['space_2099-01-01_2099-01-03'])
   })
 })
 

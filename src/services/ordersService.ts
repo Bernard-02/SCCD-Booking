@@ -125,13 +125,20 @@ export async function fetchDutySlots(): Promise<DutySlot[]> {
 /**
  * 前台營業時間文字（Info 視窗的工作時間／聯絡方式）：讀後台排的值班時段。
  * undefined＝載入中、null＝尚未排班。模組層快取，開關視窗不重抓；後台改了學生端重新整理生效。
+ * 抓到的文字也留著（dutyHoursCache）、開站就先抓（App 的 prefetchDutyHours，2026-12-18 Bernard）：
+ * 原本每次開視窗第一個畫面都是「…」、下一幀才換成時段，看起來閃一下
  */
 let dutySlotsOnce: Promise<DutySlot[]> | null = null
+let dutyHoursCache: ReturnType<typeof dutyHoursText> | undefined
+const loadDutyHours = () =>
+  (dutySlotsOnce ??= fetchDutySlots().then(s => { dutyHoursCache = dutyHoursText(s); return s }))
+export const prefetchDutyHours = () => { void loadDutyHours() }
 export function useDutyHours() {
-  const [text, setText] = useState<ReturnType<typeof dutyHoursText> | undefined>(undefined)
+  const [text, setText] = useState(dutyHoursCache)
   useEffect(() => {
+    if (dutyHoursCache !== undefined) return
     let alive = true
-    void (dutySlotsOnce ??= fetchDutySlots()).then(s => { if (alive) setText(dutyHoursText(s)) })
+    void loadDutyHours().then(() => { if (alive) setText(dutyHoursCache) })
     return () => { alive = false }
   }, [])
   return text

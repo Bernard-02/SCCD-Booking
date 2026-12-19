@@ -16,8 +16,8 @@ import { minEndDate, periodExpired } from '../utils/timeUtils'
 
 // 訪客可逛型錄、選日期，加入清單才要求登入
 export const loginRequiredMsg = () => tr('Please log in to add items to your list.', '請先登入才能加入清單')
-// 過了今天最後營業時間，起租日、歸還日都不能是今天（timeUtils.minEndDate）：選日期、加入清單時的提示
-export const lateReturnMsg = () => tr('The SA has closed for today, so please pick dates from tomorrow on.', '今天的營業時間已過，請選明天以後的日期')
+// 起租日早於學會下一個還有班的日子（timeUtils.minEndDate）：選日期、加入清單時的提示
+export const lateReturnMsg = () => tr('The SA is closed now, so please start from its next business day.', '系學會現在沒有營業，起租日請從下一個營業日開始選')
 // 訪客按加入清單：記下頁面上的選取、導去登入頁，登入後回到原頁（HomePage 讀 redirect_url）再還原
 export const loginPath = (page: 'equipment' | 'space', selection: unknown) => {
   sessionStorage.setItem(`sccd_pending_${page}`, JSON.stringify(selection))

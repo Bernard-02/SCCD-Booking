@@ -5,13 +5,17 @@
  * 已被借走的格子放大後同樣 not-allowed；縮小狀態整區（含已借走）都是 pointer——點了是放大該區。
  */
 
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useSpaceBlocks, useClosedSpaceIds } from '../../services/spaceService'
 import { useT } from '../../stores/langStore'
 import { useAreaName } from '../../services/contentService'
+import { usePopExit } from '../../hooks/useDialogExit'
 import { AREA_SUBCATEGORY as areaToSubCategory } from '../cart/cartHelpers'
 
 // --- CONSTANTS ---
+
+// 平面圖 SVG 的內容留一份（2026-12-18 Bernard：再進空間頁不用重抓，第一個畫面就有地圖）
+let svgCache: string | null = null
 
 
 // 區域對應 (大區塊)
@@ -85,15 +89,20 @@ const SpaceAreaMap: React.FC<SpaceAreaMapProps> = ({
   const closedIds = useClosedSpaceIds();
 
   const containerRef = useRef<HTMLDivElement>(null);
-  const [svgContent, setSvgContent] = useState<string | null>(null);
+  const [svgContent, setSvgContent] = useState<string | null>(svgCache);
   const [svgElement, setSvgElement] = useState<SVGSVGElement | null>(null);
+  const tipExit = usePopExit() // 提示框消失時縮回去
+  // 離開一區後等一下才收：0.1 秒內又進到某一區（跨過格子之間的縫）就只換內容，不收起再跳出來
+  const hideTimer = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(hideTimer.current), [])
   const [tooltip, setTooltip] = useState<TooltipInfo>({
     visible: false, x: 0, y: 0, subCategoryId: '', deposit: 0, closed: false
   });
   const eventListenersRef = useRef<Array<{ element: Element; type: string; handler: (e: Event) => void }>>([]);
 
-  // 1. 先 fetch SVG 內容（只執行一次）
+  // 1. 先 fetch SVG 內容（這個分頁只抓一次，留在 svgCache）
   useEffect(() => {
+    if (svgCache) return;
     let isMounted = true;
 
     fetch('/Area/A5F Area Booking.svg')
@@ -102,6 +111,7 @@ const SpaceAreaMap: React.FC<SpaceAreaMapProps> = ({
         return res.text();
       })
       .then(content => {
+        svgCache = content;
         if (isMounted) setSvgContent(content);
       })
       .catch(err => console.error('[SpaceAreaMap] Failed to load SVG:', err));
@@ -109,8 +119,9 @@ const SpaceAreaMap: React.FC<SpaceAreaMapProps> = ({
     return () => { isMounted = false; };
   }, []);
 
-  // 2. SVG 內容載入後，注入到 DOM
-  useEffect(() => {
+  // 2. SVG 內容載入後，注入到 DOM。注入與下面的上色都用 layout effect（2026-12-18 Bernard）：
+  // 原本是 effect，畫面會先畫出還沒上色的 SVG、隔幾幀才變成真的狀態；layout effect 在畫出來之前就做完
+  useLayoutEffect(() => {
     if (!svgContent || !containerRef.current) return;
 
     containerRef.current.innerHTML = svgContent;
@@ -126,12 +137,14 @@ const SpaceAreaMap: React.FC<SpaceAreaMapProps> = ({
       svg.style.transformOrigin = 'center center';
       // 格子編號是疊在格子上面的獨立 path：讓滑鼠事件穿透，hover 到編號也算 hover 到格子（游標與點擊才準）
       svg.querySelectorAll<SVGElement>('path.cls-2, path.cls-3').forEach(l => { l.style.pointerEvents = 'none'; });
+      // 格線（#Map_Outline）也疊在格子上面：滑過格線原本算「離開這一區」，提示框收起又跳出來（2026-12-15 Bernard），一樣讓它穿透
+      svg.querySelectorAll<SVGElement>('#Map_Outline').forEach(l => { l.style.pointerEvents = 'none'; });
       setSvgElement(svg);
     }
   }, [svgContent]);
 
-  // Effect for ALL SVG interactions (zooming, dimming, styling, event listeners)
-  useEffect(() => {
+  // Effect for ALL SVG interactions (zooming, dimming, styling, event listeners)；layout effect 見上面 2.
+  useLayoutEffect(() => {
     if (!svgElement) return;
 
     // --- 1. Cleanup & Helpers ---
@@ -305,9 +318,15 @@ const SpaceAreaMap: React.FC<SpaceAreaMapProps> = ({
           // 押金以 DB 為準（後台整區改）：取該區任一格，查無才用上面的預設值
           const deposit = Object.values(blocksData).find(b => b.area === areaData.key)?.deposit ?? areaData.deposit;
           const closed = isAreaClosed(areaData.key);
-          const mouseEnterHandler = (e: MouseEvent) => setTooltip({ visible: true, x: e.clientX, y: e.clientY, ...areaData, deposit, closed });
+          const mouseEnterHandler = (e: MouseEvent) => {
+            window.clearTimeout(hideTimer.current)
+            setTooltip({ visible: true, x: e.clientX, y: e.clientY, ...areaData, deposit, closed })
+          };
           const mouseMoveHandler = (e: MouseEvent) => setTooltip(prev => ({ ...prev, x: e.clientX, y: e.clientY }));
-          const mouseLeaveHandler = () => setTooltip(prev => ({ ...prev, visible: false }));
+          const mouseLeaveHandler = () => {
+            window.clearTimeout(hideTimer.current)
+            hideTimer.current = window.setTimeout(() => setTooltip(prev => ({ ...prev, visible: false })), 100)
+          };
 
           addEventListener(group, 'mouseenter', mouseEnterHandler as (e: Event) => void);
           addEventListener(group, 'mousemove', mouseMoveHandler as (e: Event) => void);
@@ -333,9 +352,12 @@ const SpaceAreaMap: React.FC<SpaceAreaMapProps> = ({
         )}
       </div>
 
+      {/* 滑進一區出現、離開消失：同下拉選單的縮放（pop-in／usePopExit，2026-12-15 Bernard），起點＝左上角（貼著游標那一角）。
+          相鄰的區之間移動只換內容、不重播 */}
       {tooltip.visible && !selectedSubCategory && (
         <div
-          className="fixed pointer-events-none z-50 bg-black/80 rounded-xl px-4 py-3 min-w-[200px]"
+          ref={tipExit}
+          className="pop-in origin-top-left fixed pointer-events-none z-50 bg-black/80 rounded-xl px-4 py-3 min-w-[200px]"
           style={{ left: tooltip.x + 16, top: tooltip.y + 16 }}
         >
           <p className="text-white text-sm font-normal mb-2">

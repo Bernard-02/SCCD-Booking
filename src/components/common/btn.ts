@@ -34,3 +34,10 @@ export const STEP_BOX = 'max-md:relative max-md:w-9 max-md:h-9 max-md:rounded-lg
  *  底色字色各處自己給：灰鈕上的＝gray-mid 白字（選中／hover 時 gray-light 黑字）、黑底上的＝gray-dark、購物車＝白底黑字、未讀＝粉底黑字。 */
 export const BADGE = 'inline-flex items-center justify-center min-w-5 h-5 px-1.5 pt-px max-md:pt-0.5 rounded-lg text-2xs font-english font-normal leading-none'
 export const CHIP = 'inline-flex items-center align-middle h-7 px-3 rounded-lg text-xs leading-none whitespace-nowrap'
+/** 小 chip（高 20、text-2xs）：一行小字旁邊的狀態標籤（現況的借出中／已預約／逾期），28px 的 CHIP 在那裡太大（2026-12-15 Bernard）。同修改訂單的「組合」標籤 */
+export const CHIP_SM = 'inline-flex items-center h-5 px-2 rounded-lg text-2xs leading-none whitespace-nowrap'
+/** ⓘ 說明框（滑過出現的 tooltip）：從 ⓘ 那一點放大淡入、離開時縮回去（2026-12-14 Bernard，原本直接貼出來；同 Material tooltip 的 80%＋淡入）。
+ *  TIP 一直掛著，起點各處自己給 origin-*（指向 ⓘ：在 ⓘ 上面置中＝origin-bottom，往下開靠右＝origin-top-right）；
+ *  TIP_HIDDEN＝藏著、滑過外層 group 出現，觸控點開時拿掉它。系統設定減少動態時直接出現。 */
+export const TIP = 'transition-[opacity,scale,visibility] duration-150 ease-out motion-reduce:transition-none'
+export const TIP_HIDDEN = 'invisible opacity-0 scale-80 group-hover:visible group-hover:opacity-100 group-hover:scale-100'

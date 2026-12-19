@@ -310,7 +310,8 @@ $$;
 revoke all on function public.extend_apply(bigint, int, bigint[], boolean, text) from public, anon, authenticated;
 
 -- 學生：送出延期申請（函式名沿用舊的，前端呼叫不用改；2026-11-14 前是直接生效）。
--- 資格（租借中、僅乙次、前三天）與撞期在這裡先擋；重送會蓋掉上一筆申請。
+-- 資格（租借中、僅乙次、前三天）與撞期在這裡先擋。
+-- 已送出、學會還沒確認的申請不能再送一次（2026-12-15 Bernard：申請也只能乙次；原本重送會蓋掉上一筆）。學會退回（extend_request 清掉）後才能再申請。
 create or replace function public.extend_my_order_partial(p_rental_number text, p_days int, p_item_ids bigint[])
 returns text
 language plpgsql
@@ -342,6 +343,9 @@ begin
   end if;
   if v_order.has_extended then
     raise exception '此訂單已延期過（僅可延期乙次）';
+  end if;
+  if v_order.extend_request is not null then
+    raise exception '已送出延期申請，請到系學會確認';
   end if;
   if (now() at time zone 'Asia/Taipei')::date > v_order.end_date - 3 then
     raise exception '延期須在原歸還日前三天提出，已逾期限無法延期';

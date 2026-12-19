@@ -13,7 +13,7 @@ import { navItemCls } from '../components/common/navItem'
 import Footer from '../components/layouts/Footer'
 import EquipmentGrid from '../components/equipment/EquipmentGrid'
 import EquipmentStatus from '../components/equipment/EquipmentStatus'
-import { StatusLegend, ViewToggle, type View } from '../components/common/DailyStatus'
+import { ViewToggle, type View } from '../components/common/DailyStatus'
 import DatePickerBar from '../components/DatePickerBar'
 import { EQUIPMENT_CATEGORIES } from '../types/equipment'
 import type { BookingType } from '../types/equipment'
@@ -126,12 +126,13 @@ const EquipmentPage: React.FC = () => {
               )}
             </div>
 
-            {/* 下方區塊：分類 Filter + Legend */}
-            <div className="flex-1 flex flex-col overflow-y-auto gap-6 max-lg:mt-6 max-lg:gap-0 max-lg:overflow-visible">
-              {/* 分類 Filter - 頂部：膠囊選單（同空間頁／Profile），inline-flex＝各項同寬。
+            {/* 下方區塊：分類 Filter + 單件｜組合 + Legend。視窗矮（筆電扣掉瀏覽器工具列常只剩 650 高）放不下時只有分類自己捲、不畫捲軸，
+                單件｜組合固定在分類下面、圖例固定在左下角（2026-12-18 Bernard；原本整塊一起捲、畫白色捲軸，圖例會被捲走） */}
+            <div className="flex-1 min-h-0 flex flex-col gap-6 max-lg:mt-6 max-lg:gap-0">
+              {/* 分類 Filter - 頂部：膠囊選單（同空間頁／Profile），inline-flex＝各項同寬。桌機放不下時這塊縮、裡面捲（min-h-0）。
                   lg 以下橫排、左右捲：負邊距伸到螢幕邊（不被 container 的左右邊距切掉），padding 讓第一顆仍對齊內容；
                   點了的那顆捲到畫面中間（桌機直排本來就看得到，不會動） */}
-              <nav className="inline-flex flex-col gap-1 flex-shrink-0 self-start max-lg:flex-row max-lg:self-stretch max-lg:overflow-x-auto max-lg:-mx-[var(--gutter)] max-lg:px-[var(--gutter)]">
+              <nav className="inline-flex flex-col gap-1 min-h-0 overflow-y-auto self-start max-lg:flex-shrink-0 max-lg:flex-row max-lg:self-stretch max-lg:overflow-x-auto max-lg:-mx-[var(--gutter)] max-lg:px-[var(--gutter)]">
                 {categories.map((category) => (
                   <button
                     key={category.en}
@@ -170,11 +171,9 @@ const EquipmentPage: React.FC = () => {
                 </div>
               )}
 
-              {/* 中間空白區域 - 自動填充 */}
-              <div className="flex-1 max-lg:hidden"></div>
-
-              {/* 狀態篩選 Legend - 底部（只有清單有；現況的圖例在它自己上方）。lg 以下收進搜尋列的篩選鈕 */}
-              <div className={`flex-shrink-0 flex flex-col items-start gap-3 max-lg:hidden ${view === 'list' ? '' : 'hidden'}`}>
+              {/* 狀態篩選 Legend - 底部（只有清單有；現況的圖例在它自己上方）。lg 以下收進搜尋列的篩選鈕。
+                  mt-auto 推到底：視窗矮的時候跟單件｜組合只隔 24px（原本中間一個 flex-1 的空 div，兩邊各一個 gap＝48px） */}
+              <div className={`flex-shrink-0 mt-auto flex flex-col items-start gap-3 max-lg:hidden ${view === 'list' ? '' : 'hidden'}`}>
                 {STATUS_OPTIONS.map(s => (
                   <button key={s.value} onClick={() => toggleStatusFilter(s.value)} className={legendFilterCls(statusFilters.has(s.value))}>
                     <div className={`w-3 h-3 ${s.swatch}`}></div>
@@ -182,13 +181,13 @@ const EquipmentPage: React.FC = () => {
                   </button>
                 ))}
               </div>
-              {/* 現況的圖例：桌機放左下角、離底 24px（現況沒有日期列，貼底太低，2026-12-02 Bernard；同空間頁）；lg 以下在現況上方說明那行，EquipmentStatus 自己畫 */}
-              {view === 'status' && <StatusLegend available={false} className="max-lg:hidden flex-shrink-0 pb-6 flex flex-col items-start gap-3 text-white" />}
+              {/* 現況沒有圖例：展開裡的狀態 chip 自己寫字（2026-12-15 Bernard 拿掉） */}
             </div>
           </div>
 
           {/* 右側欄位：80% - 可滾動；右上角（清單表頭上方的留白）放搜尋框＋清單／現況切換 */}
-          <div className="w-[80%] max-lg:w-full min-w-0 flex-1 relative flex flex-col overflow-hidden">
+          {/* view-fade：清單／現況切換時只有這塊淡入淡出（utils/pageSlide 的 crossfade） */}
+          <div className="view-fade w-[80%] max-lg:w-full min-w-0 flex-1 relative flex flex-col overflow-hidden">
             <div className="flex-1 min-h-0 overflow-y-auto">
               {view === 'list'
                 ? <EquipmentGrid selectedCategory={selectedCategory} statusFilters={statusFilters} search={search} bundleMode={bundleMode} />

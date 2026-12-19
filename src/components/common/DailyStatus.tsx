@@ -11,22 +11,24 @@
 
 import React, { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { BTN_INVERT, BTN_TOOL, CHIP } from '@/components/common/btn'
+import { BTN_INVERT, BTN_TOOL, CHIP, CHIP_SM } from '@/components/common/btn'
 import { fetchNextBreak, fetchSpaceBookings, type SpaceBooking } from '../../services/spaceService'
 import { dayKeysBetween, fromDateKey, toDateKey } from '../../utils/timeUtils'
 import { useT } from '../../stores/langStore'
+import { crossfade } from '../../utils/pageSlide'
 
 export type View = 'list' | 'status'
 const VIEWS = [['list', 'view_list', 'List', '清單'], ['status', 'calendar_view_week', 'Availability', '現況']] as const
 
-/** 清單／現況切換：一顆 icon 鈕、不寫字，顯示的是「點了會換過去」的那個（桌機手機同，2026-12-01 Bernard：原本桌機兩顆並排有字） */
+/** 清單／現況切換：一顆 icon 鈕、不寫字，顯示的是「點了會換過去」的那個（桌機手機同，2026-12-01 Bernard：原本桌機兩顆並排有字）；
+ *  換過去時整頁淡入淡出（utils/pageSlide 的 crossfade，2026-12-18 Bernard） */
 export const ViewToggle: React.FC<{ view: View; onChange: (v: View) => void }> = ({ view, onChange }) => {
   const t = useT()
   const [key, icon, en, zh] = VIEWS[view === 'list' ? 1 : 0]
   return (
     <button
       type="button"
-      onClick={() => onChange(key)}
+      onClick={() => crossfade(() => onChange(key))}
       aria-label={t(`Switch to ${en}`, `切換到${zh}`)}
       title={t(`Switch to ${en}`, `切換到${zh}`)}
       className={`${BTN_TOOL} !px-2 ${BTN_INVERT}`}
@@ -48,13 +50,13 @@ const AVAILABLE = { bar: 'bg-green/50', en: 'Available', zh: '可租借' }
 /** 後台關閉的空間（A508、後陽台）沒人借的日子：灰底灰字的 chip（2026-12-03 Bernard：原本空著，看不出是不能借） */
 const CLOSED = { bar: 'bg-gray-dark', en: 'Not open', zh: '不開放' }
 
-/** 現況的圖例：桌機在左欄左下角（同清單模式圖例的位置，2026-12-01 Bernard；SpacePage／EquipmentPage 放），lg 以下在上方說明那行。排法由 className 給。
- *  設備的時間軸沒有「可租借」的顏色（available={false}） */
-export const StatusLegend: React.FC<{ className?: string; available?: boolean }> = ({ className = '', available = true }) => {
+/** 空間現況的圖例：桌機在左欄左下角（同清單模式圖例的位置，2026-12-01 Bernard；SpacePage 放），lg 以下在上方說明那行。排法由 className 給。
+ *  設備現況沒有圖例（展開裡的狀態 chip 自己寫字，2026-12-15 Bernard 拿掉） */
+export const StatusLegend: React.FC<{ className?: string }> = ({ className = '' }) => {
   const t = useT()
   return (
     <div className={`text-xs ${className}`}>
-      {[...(available ? [AVAILABLE] : []), ...Object.values(BOOKING_STATUS), ...(available ? [CLOSED] : [])].map(s => (
+      {[AVAILABLE, ...Object.values(BOOKING_STATUS), CLOSED].map(s => (
         <span key={s.zh} className="inline-flex items-center gap-2"><span className={`w-3 h-3 ${s.bar}`} />{t(s.en, s.zh)}</span>
       ))}
     </div>
@@ -66,7 +68,7 @@ export const bookingOccupies = (b: { start: string; end: string; status: keyof t
   d >= b.start && (d <= b.end || b.status === 'overdue') && (!b.days || b.days.includes(d))
 
 /** 一列：group＝編號區的區域名（左邊區域欄）；closed＝後台關閉（A508、後陽台），列出來但不能借 */
-export interface StatusRow { id: string; name: string; group?: string; closed?: boolean }
+interface StatusRow { id: string; name: string; group?: string; closed?: boolean }
 
 const DEFAULT_DAYS = 31
 const WD_ZH = '日一二三四五六'
@@ -164,7 +166,7 @@ const DailyStatus: React.FC<{ rows: StatusRow[] }> = ({ rows }) => {
             onPointerLeave={e => { if (e.pointerType === 'mouse') setCard(null) }}
             onClick={show}
             onBlur={() => setCard(null)}
-            className={`${cls} cursor-pointer`}
+            className={`${cls} cursor-default`}
           >
             <span className="min-w-0 truncate">{b.borrower.slice(gap + 1)}</span>
           </button>
@@ -246,24 +248,27 @@ const DailyStatus: React.FC<{ rows: StatusRow[] }> = ({ rows }) => {
       {card && card.b.borrower && createPortal(
         <div
           role="tooltip"
-          className="fixed z-50 w-60 pointer-events-none rounded-xl bg-gray-dark px-3 py-2 flex flex-col gap-1 text-xs text-white"
+          // 四邊看起來一樣 12px（2026-12-15 Bernard，量墨跡到邊緣：上 12.3／下 12／左 12／右 12）：寬度跟著內容（最寬 240），右邊才不會空一大塊；
+          // 上面是 chip（沒有行高），下面最後一行字有行高的留白、右邊字本身有側邊留白，所以底下、右邊少寫
+          className="fixed z-50 w-max max-w-60 pointer-events-none rounded-xl bg-gray-dark pt-3 pl-3 pr-[11px] pb-[9px] max-md:pb-2 flex flex-col gap-1 text-xs text-white"
           style={{
             left: Math.max(16, Math.min(card.r.left, window.innerWidth - 16 - 240)),
             ...(card.r.top < window.innerHeight / 2 ? { top: card.r.bottom + 8 } : { bottom: window.innerHeight - card.r.top + 8 })
           }}
         >
+          {/* 由上到下＝狀態、借用人、起訖、使用原因（2026-12-15 Bernard；原因不寫標題，看得出來）。
+              狀態是同格子顏色的小 chip（高 20，同修改訂單的「組合」標籤；全站的 CHIP 28px 在這裡太大） */}
+          <span className={`${CHIP_SM} self-start mb-1 text-black ${BOOKING_STATUS[card.b.status].bar}`}>
+            {t(BOOKING_STATUS[card.b.status].en, BOOKING_STATUS[card.b.status].zh)}
+          </span>
           <p className="text-sm">
             <span className="font-english">{card.b.borrower.split(' ')[0]}</span> <span className="font-chinese">{card.b.borrower.split(' ').slice(1).join(' ')}</span>
           </p>
-          <p className="text-gray-light">
-            {t(BOOKING_STATUS[card.b.status].en, BOOKING_STATUS[card.b.status].zh)} · <span className="font-english">{md(card.b.start)}–{md(card.b.end)}</span>
-          </p>
-          {card.b.reason && (
-            <div className="mt-1">
-              <p className="text-gray-light">{t('Purpose', '使用原因')}</p>
-              <p className="font-chinese whitespace-pre-wrap break-words">{card.b.reason}</p>
-            </div>
-          )}
+          {/* 起訖與原因一組、中間 2px（比名字到這組的 4px 近，2026-12-15 Bernard） */}
+          <div className="text-gray-light">
+            <p className="font-english">{md(card.b.start)}–{md(card.b.end)}</p>
+            {card.b.reason && <p className="mt-0.5 font-chinese whitespace-pre-wrap break-words">{card.b.reason}</p>}
+          </div>
         </div>,
         document.body
       )}

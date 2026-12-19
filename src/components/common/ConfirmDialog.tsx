@@ -1,7 +1,7 @@
 /**
  * ConfirmDialog 組件
  * 可重用的確認對話框，用於需要用戶二次確認的重要操作；
- * children 可塞輸入欄位（例：忘記密碼），hideCancel 用於只需「確認」的告知訊息，
+ * children 可塞輸入欄位（例：忘記密碼），
  * closeOnly＝純資訊視窗（不顯示確認／取消列；右上 X 所有彈窗一律有，2026-11-01 統一）
  * 按 Enter＝確認（hooks/useEnterConfirm，2026-11-14），variant='danger' 除外。
  */
@@ -30,7 +30,6 @@ interface ConfirmDialogProps {
   variant?: 'default' | 'danger'
   children?: React.ReactNode // 訊息下方的自訂內容
   confirmDisabled?: boolean
-  hideCancel?: boolean
   closeOnly?: boolean
   wide?: boolean         // 寬一點（max-w-2xl）：內容是品項清單時
   // 確認鈕左邊的第二個動作（灰底鈕；例：要整組借嗎？的「單件加入」）
@@ -54,7 +53,6 @@ const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   variant = 'default',
   children,
   confirmDisabled = false,
-  hideCancel = false,
   closeOnly = false,
   wide = false,
   secondaryText,
@@ -79,7 +77,7 @@ const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
     >
       {/* 對話框容器 */}
       <div
-        className={`dialog-box relative bg-gray-darker border-[1.5px] border-gray-mid ${wide ? 'max-w-2xl' : 'max-w-lg'} w-full mx-4 flex flex-col rounded-2xl`}
+        className={`dialog-box relative bg-gray-darker border-[1.5px] border-gray-mid ${wide ? 'max-w-2xl' : 'max-w-lg'} w-full mx-4 max-h-[calc(100dvh-2rem)] flex flex-col rounded-2xl`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* 右上 X＝取消（2026-11-01 起所有彈窗統一） */}
@@ -90,8 +88,11 @@ const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
           <h2 className="text-sm text-white font-normal">{t(titleEn ?? title, title)}</h2>
         </div>
 
-        {/* 內容區：只有一段文字時上下都 16（2026-12-07 Bernard：寫一樣的數字，不為了行高留白補成 18）；下面接的是清單、選項這類框時下距 24 */}
-        <div className={`px-6 pt-4 ${children ? 'pb-6' : 'pb-4'}`}>
+        {/* 內容區：只有一段文字時上下都 16（2026-12-07 Bernard：寫一樣的數字，不為了行高留白補成 18）；下面接的是清單、選項這類框時下距 24。
+            比視窗高時只有這塊捲，標題與按鈕不動（2026-12-08 Bernard：組合零件很多時）；x 要寫 hidden，不然撐大點擊範圍的 after 會讓整塊左右晃。
+            不畫捲軸（捲軸只給文字，2026-12-18 Bernard：捲軸 4px 會讓卡片右緣對不齊按鈕）。
+            下距寫在捲動區外面（按鈕列的 pt）：捲動時內容被切在這塊的下緣，跟按鈕之間照樣隔 16／24（2026-12-18 Bernard：原本貼著按鈕） */}
+        <div className="px-6 pt-4 min-h-0 overflow-y-auto overflow-x-hidden">
           {message && (
             <p className="text-xs text-gray-light leading-relaxed whitespace-pre-line">
               {t(messageEn ?? message, message)}
@@ -100,18 +101,16 @@ const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
           {children}
         </div>
 
-        {/* 按鈕區：沒有橫線、確認是實心鈕（btn.ts 的 DIALOG_CTA） */}
-        {!closeOnly && (
-        <div className="px-6 pb-6 flex justify-end items-center gap-6">
+        {/* 按鈕區：沒有橫線、確認是實心鈕（btn.ts 的 DIALOG_CTA）；沒有按鈕（closeOnly）時只留內容的下距 */}
+        {closeOnly ? <div className={children ? 'pt-6' : 'pt-4'} /> : (
+        <div className={`px-6 ${children ? 'pt-6' : 'pt-4'} pb-6 flex justify-end items-center gap-6`}>
           {/* 取消按鈕 */}
-          {!hideCancel && (
-            <button
-              onClick={onCancel}
-              className={`text-gray-light ${BTN}`}
-            >
-              <span className="text-xs">{t(cancelText, cancelTextZh)}</span>
-            </button>
-          )}
+          <button
+            onClick={onCancel}
+            className={`text-gray-light ${BTN}`}
+          >
+            <span className="text-xs">{t(cancelText, cancelTextZh)}</span>
+          </button>
 
           {/* 第二個動作＋確認按鈕：兩顆實心鈕之間 12px */}
           <div className="flex gap-3">

@@ -3,7 +3,7 @@
  * 用於編輯過期訂單的日期
  */
 
-import { BTN, CHIP, DIALOG_CTA } from '@/components/common/btn'
+import { BTN, CHIP, DIALOG_CTA, TIP, TIP_HIDDEN } from '@/components/common/btn'
 import React, { useState } from 'react'
 import { useDialogExit } from '@/hooks/useDialogExit'
 import CloseButton from '../common/CloseButton'
@@ -111,7 +111,7 @@ const DateEditDialog: React.FC<DateEditDialogProps> = ({
                 >
                   <span className="material-symbols-outlined" style={{ fontSize: '20px' }} aria-hidden="true">info</span>
                 </button>
-                <div role="tooltip" className={`absolute top-full right-0 mt-3 w-max max-w-[min(18rem,calc(100vw-7rem))] px-3 py-2 bg-gray-dark text-white text-xs rounded-xl pointer-events-none z-10 ${tip ? '' : 'invisible group-hover:visible'}`}>
+                <div role="tooltip" className={`absolute top-full right-0 mt-3 w-max max-w-[min(18rem,calc(100vw-7rem))] px-3 py-2 bg-gray-dark text-white text-xs rounded-xl origin-top-right ${TIP} pointer-events-none z-10 ${tip ? '' : TIP_HIDDEN}`}>
                   {t('After updating the date, items may become out of stock.', '更新日期後，部分設備可能缺貨。')}
                 </div>
               </div>

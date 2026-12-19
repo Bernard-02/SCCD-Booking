@@ -15,10 +15,10 @@ import { cartItemCount } from '../cart/cartHelpers'
 import { useAuth } from '../../contexts/AuthContext'
 import { fetchMyNotifications, markAllNotificationsRead } from '../../services/notificationsService'
 import type { AppNotification as Notification } from '../../services/notificationsService'
-import InfoDialog from '../common/InfoDialog'
-import type { InfoTab } from '../common/InfoDialog'
+import InfoDialog, { INFO_TABS, type InfoTab } from '../common/InfoDialog'
 import { useT } from '../../stores/langStore'
 import { useIsMobile } from '../../hooks/useIsMobile'
+import { usePopExit } from '../../hooks/useDialogExit'
 import BackButton from '../common/BackButton'
 import { pageReady, slidePage } from '../../utils/pageSlide'
 
@@ -53,6 +53,7 @@ const Header: React.FC = () => {
   const { cart, bundles } = useCart()
   const { isAuthenticated, currentUser } = useAuth()
   const [notificationMenuOpen, setNotificationMenuOpen] = React.useState(false)
+  const panelExit = usePopExit() // 通知面板收起時縮回去
   const [notifications, setNotifications] = React.useState<Notification[]>([])
   const [infoTab, setInfoTab] = React.useState<InfoTab | null>(null) // null＝InfoDialog 關閉
 
@@ -154,12 +155,9 @@ const Header: React.FC = () => {
 
       {/* Notification Dropdown */}
       {notificationMenuOpen && (
-        <NotificationPanel
-          items={notifications}
-          onClose={closeNotificationMenu}
-          className="absolute top-full right-0 mt-6"
-          style={{ zIndex: 1000 }}
-        />
+        <div ref={panelExit} className="pop-in origin-top-right absolute top-full right-0 mt-6" style={{ zIndex: 1000 }}>
+          <NotificationPanel items={notifications} onClose={closeNotificationMenu} />
+        </div>
       )}
     </div>
   )
@@ -218,7 +216,7 @@ const Header: React.FC = () => {
       </header>
 
       {/* Info lightbox：使用教學／系學會／關於 */}
-      <InfoDialog tab={infoTab} onTabChange={setInfoTab} onClose={() => setInfoTab(null)} />
+      <InfoDialog tabs={INFO_TABS} tab={infoTab} onTabChange={setInfoTab} onClose={() => setInfoTab(null)} />
     </>
   )
 }

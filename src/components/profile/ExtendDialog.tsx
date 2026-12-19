@@ -3,16 +3,16 @@
  * 用於訂單延期申請：送出的是「申請」，學生到系學會確認、學會通過後才成立（2026-11-14；沒確認就照原歸還日歸還）
  */
 
-import { BTN, DIALOG_CTA } from '@/components/common/btn'
+import { BTN, CHIP, DIALOG_CTA, TIP, TIP_HIDDEN } from '@/components/common/btn'
 import React, { useState, useEffect } from 'react'
 import { useDialogExit } from '@/hooks/useDialogExit'
 import CloseButton from '../common/CloseButton'
-import Collapse from '../common/Collapse'
 import { createPortal } from 'react-dom'
 import { fetchBlackouts, checkExtendItems, type ExtendCheckItem } from '../../services/ordersService'
 import { useAuth } from '../../contexts/AuthContext'
 import { useT } from '../../stores/langStore'
 import { zipLines } from '../../data/siteContent'
+import { formatYmd } from '../cart/cartHelpers'
 import { useSiteContent } from '../../services/contentService'
 import { useEnterConfirm } from '../../hooks/useEnterConfirm'
 import { useEscClose } from '../../hooks/useEscClose'
@@ -20,6 +20,7 @@ import { useEscClose } from '../../hooks/useEscClose'
 interface ExtendDialogProps {
   isOpen: boolean
   orderNumber: string
+  typeLabel: { en: string; zh: string } // 訂單種類（設備・小量…），同訂單卡的標籤
   currentEndDate: string // 原歸還日
   onConfirm: (extendDays: number, itemIds: number[]) => void // 全勾＝整單延期；部分勾＝拆子單
   onCancel: () => void
@@ -28,6 +29,7 @@ interface ExtendDialogProps {
 const ExtendDialog: React.FC<ExtendDialogProps> = ({
   isOpen,
   orderNumber,
+  typeLabel,
   currentEndDate,
   onConfirm,
   onCancel
@@ -37,8 +39,7 @@ const ExtendDialog: React.FC<ExtendDialogProps> = ({
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null)
   const [selectedDays, setSelectedDays] = useState(0)
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null)
-  // 規則說明預設收合（accordion，不另開彈窗）
-  const [rulesOpen, setRulesOpen] = useState(false)
+  const [tip, setTip] = useState(false) // 右上角 info 的延期規則（觸控點一下開關）
 
   // 寒暑假封鎖（情境 11-a）：學生的延長區間不得跨入封鎖期；admin／staff 不受限，不載入（同 Calendar）
   const { currentUser } = useAuth()
@@ -55,7 +56,7 @@ const ExtendDialog: React.FC<ExtendDialogProps> = ({
       setSelectedIndex(null)
       setSelectedDays(0)
       setHoveredIndex(null)
-      setRulesOpen(false)
+      setTip(false)
       setExtendItems(null)
       setCheckedIds(new Set())
       if (!isPrivileged) {
@@ -138,14 +139,20 @@ const ExtendDialog: React.FC<ExtendDialogProps> = ({
 
   const dates = generateExtendDates()
 
-  // 格式化新的歸還日
-  const formatNewReturnDate = (days: number) => {
-    if (days === 0) return '--'
-    const newDueDate = new Date(dueDate)
-    newDueDate.setDate(newDueDate.getDate() + days)
-    const [m, d] = [newDueDate.getMonth() + 1, newDueDate.getDate()]
-    return t(`${m}/${d}`, `${m} 月 ${d} 日`)
+  // 新的歸還日（還沒選＝----/--/--，同 DateEditDialog）
+  const newDueText = () => {
+    if (selectedDays === 0) return '----/--/--'
+    const d = new Date(dueDate)
+    d.setDate(d.getDate() + selectedDays)
+    return formatYmd(d)
   }
+  // 原歸還日 → 新的歸還日的一段：標籤在日期左邊（手機在上面），同 DateEditDialog 的 period
+  const dateBlock = (label: string, text: string, color: string, cls = '') => (
+    <div className={`flex items-center gap-4 max-md:flex-col max-md:items-start max-md:gap-1 ${cls}`}>
+      <span className="text-xs text-gray-light leading-tight whitespace-nowrap">{label}</span>
+      <span className={`text-xl max-md:text-lg font-english whitespace-nowrap ${color}`}>{text}</span>
+    </div>
+  )
 
   // 處理日期點擊
   const handleDateClick = (index: number, extendDays: number) => {
@@ -251,16 +258,43 @@ const ExtendDialog: React.FC<ExtendDialogProps> = ({
       onClick={onCancel}
     >
       <div
-        className="dialog-box bg-gray-darker border-[1.5px] border-gray-mid rounded-2xl max-w-[800px] w-[90%] mx-4 max-h-[90dvh] overflow-y-auto"
+        className="dialog-box bg-gray-darker border-[1.5px] border-gray-mid rounded-2xl w-fit max-w-[calc(100vw-2rem)] max-h-[90dvh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* 標題和關閉按鈕 */}
-        <div className="px-6 pt-6 pb-4 border-b border-gray-mid">
+        {/* 標題和關閉按鈕。只有中間內容捲、標題與按鈕不動（同 ConfirmDialog）——整個框捲的話，右上角延期規則的浮出框會被框切掉。
+            下面不畫分隔線（2026-12-13 Bernard：規則收進 info 之後，標題下面直接是日期） */}
+        <div className="flex-shrink-0 px-6 pt-6 pb-4">
           <div className="flex items-start justify-between mb-4">
             <h2 className="text-sm text-white">
               <span>{t('Extend', '延期')}</span>
             </h2>
-            <CloseButton onClick={onCancel} label={t('Close', '關閉')} className="-mt-1" />
+            <div className="flex items-center gap-5 -mt-1">
+              {/* 延期規則收進 info（2026-12-13 Bernard，原本是內容最上面一個「延期規則 ⌄」展開）：同 DateEditDialog 右上角——
+                  滑鼠移上去出現、觸控點一下開關；框往下開、靠右對齊。文字從 site_content 讀（後台「文字內容」頁可改），實際天數限制在程式裡 */}
+              <div className="relative group flex" onMouseLeave={() => setTip(false)}>
+                <button
+                  type="button"
+                  onClick={() => setTip(v => !v)}
+                  aria-label={t('Extension rules', '延期規則')}
+                  aria-expanded={tip}
+                  className="relative flex items-center justify-center w-6 h-6 text-white after:absolute after:-inset-2.5 cursor-default"
+                >
+                  <span className="material-symbols-outlined" style={{ fontSize: '20px' }} aria-hidden="true">info</span>
+                </button>
+                <div role="tooltip" className={`absolute top-full right-0 mt-3 w-max max-w-[min(24rem,calc(100vw-7rem))] px-3 py-2 bg-gray-dark text-white text-xs rounded-xl origin-top-right ${TIP} pointer-events-none z-10 ${tip ? '' : TIP_HIDDEN}`}>
+                  <ol className="space-y-1">
+                    {zipLines(content('extend.rules')).map(({ en, zh }, i) => (
+                      <li key={i} className="flex gap-2 leading-normal">
+                        <span className="flex-shrink-0 min-w-4 font-english">{i + 1}.</span>
+                        <p>{t(en, zh)}</p>
+                      </li>
+                    ))}
+                  </ol>
+                  <p className="text-gray-light leading-normal mt-2">{t(content('extend.example').en, content('extend.example').zh)}</p>
+                </div>
+              </div>
+              <CloseButton onClick={onCancel} label={t('Close', '關閉')} />
+            </div>
           </div>
 
           {/* 訂單號碼 */}
@@ -268,43 +302,15 @@ const ExtendDialog: React.FC<ExtendDialogProps> = ({
             <span>{t('Order', '訂單號碼')}</span>:{' '}
             <span className="font-english text-white">{orderNumber}</span>
           </div>
+          {/* 訂單種類標籤（2026-12-13 Bernard，同訂單卡、DateEditDialog 的合併標籤） */}
+          <span className={`${CHIP} bg-gray-dark text-white mt-3`}>{t(typeLabel.en, typeLabel.zh)}</span>
         </div>
 
-        {/* 內容區 */}
-        <div className="px-6 py-6">
-          {/* 規則說明：預設收合，點標題展開（開著＝active 不加 hover） */}
-          <div className="mb-6">
-            <button
-              type="button"
-              onClick={() => setRulesOpen(!rulesOpen)}
-              aria-expanded={rulesOpen}
-              className={`flex items-center gap-1 text-xs text-gray-light ${rulesOpen ? 'cursor-pointer' : BTN}`}
-            >
-              {t('Extension rules', '延期規則')}
-              <span className={`material-symbols-outlined text-md transition-transform duration-300 ${rulesOpen ? 'rotate-180' : ''}`}>expand_more</span>
-            </button>
-            <Collapse open={rulesOpen}>
-            <div className="text-white text-xs pt-3">
-              <ol className="space-y-1">
-                {/* 文字從 site_content 讀（後台「文字內容」頁可改）；實際天數限制在程式裡 */}
-                {zipLines(content('extend.rules')).map(({ en, zh }, i) => (
-                  <li key={i} className="flex gap-2 leading-normal">
-                    <span className="flex-shrink-0 min-w-4 font-english">{i + 1}.</span>
-                    <p>{t(en, zh)}</p>
-                  </li>
-                ))}
-              </ol>
-              <p className="text-gray-light mt-2">
-                <span>{t(content('extend.example').en, content('extend.example').zh)}</span>
-              </p>
-            </div>
-            </Collapse>
-          </div>
-
-          {/* 日期選擇器和狀態提示（置中） */}
-          <div className="flex flex-col items-center mb-6">
-            {/* 日期選擇器 */}
-            <div className="mb-3">
+        {/* 內容區（最後一塊的 mb-6＝離按鈕 24px） */}
+        <div className="min-h-0 overflow-y-auto px-6 pt-6">
+          {/* 日期選擇器（置中） */}
+          <div className="flex justify-center mb-6">
+            <div>
               <div className="flex items-center">
                 {dates.map((date, index) => (
                   <div
@@ -322,24 +328,19 @@ const ExtendDialog: React.FC<ExtendDialogProps> = ({
                 ))}
               </div>
             </div>
+          </div>
 
-            {/* 狀態提示 */}
-            <div style={{ minHeight: '18px' }}>
-              {/* 送出的是申請：到系學會確認、學會通過後才真的延（2026-11-14） */}
-              <p className="text-white text-xs">
-                {t(
-                  <>Request <span className="font-english">{selectedDays}</span> more day{selectedDays === 1 ? '' : 's'}. Once the SA confirms, the new return date is{' '}
-                    <span className="font-english">{formatNewReturnDate(selectedDays)}</span>.</>,
-                  <>申請延期 <span className="font-english">{selectedDays}</span> 天，到系學會確認後新的歸還日是{' '}
-                    <span className="font-english">{formatNewReturnDate(selectedDays)}</span>。</>
-                )}
-              </p>
-            </div>
+          {/* 原歸還日 → 新的歸還日（2026-12-13 Bernard：原本一行「申請延期 N 天，到系學會確認後新的歸還日是…」，改成同 DateEditDialog 左舊（灰）右新（白）、箭頭在中間；
+              「到系學會確認才成立」在右上角規則、送出後的 toast 與訂單卡上都有）。手機上下排、箭頭朝下 */}
+          <div className="flex items-center gap-6 mb-6 max-md:flex-col max-md:items-start max-md:gap-3">
+            {dateBlock(t('Original return date', '原歸還日'), formatYmd(dueDate), 'text-gray-light', 'md:flex-1')}
+            <span className="material-symbols-outlined text-gray-light max-md:rotate-90" aria-hidden="true">arrow_forward</span>
+            {dateBlock(t('New return date', '新歸還日'), newDueText(), 'text-white', 'md:flex-1 md:justify-end')}
           </div>
 
           {/* 品項勾選（部分延期，情境 5＋8）：選定天數後顯示各品項可否延期 */}
           {/* 只有一件就不列勾選（勾掉就沒東西可延）；那一件撞期時仍要顯示原因 */}
-          {selectedDays > 0 && extendItems && (extendItems.length > 1 || !extendItems[0].extendable) && (
+          {selectedDays > 0 && extendItems && (extendItems.length > 1 || extendItems[0]?.extendable === false) && (
             <div className="mb-6">
               {extendItems.length > 1 && (
                 <p className="text-xs text-gray-light mb-2">
@@ -384,9 +385,11 @@ const ExtendDialog: React.FC<ExtendDialogProps> = ({
               )}
             </div>
           )}
+        </div>
 
-          {/* 按鈕（沒有橫線、送出是實心鈕） */}
-          <div className="mt-6 flex justify-end items-center gap-6">
+        {/* 按鈕（沒有橫線、送出是實心鈕） */}
+        <div className="flex-shrink-0 px-6 pb-6">
+          <div className="flex justify-end items-center gap-6">
             {/* 取消按鈕 */}
             <button
               onClick={onCancel}

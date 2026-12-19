@@ -14,13 +14,13 @@ import { useT } from '../../stores/langStore'
 import { useDutyHours } from '../../services/ordersService'
 import { useSiteContent, useSiteSections } from '../../services/contentService'
 
-// 區塊：桌機左欄標題（灰）、右欄內容，標題在該段範圍內 sticky（top-16＝InfoDialog 標題高度）；手機內容太長，改成點標題展開
-export const Section: React.FC<{ en: string; zh: string; defaultOpen?: boolean; children: React.ReactNode }> = ({ en, zh, defaultOpen = false, children }) => {
+// 區塊：桌機左欄標題（灰）、右欄內容，標題在該段範圍內 sticky（黏在 InfoDialog 內容捲動區的頂端）；手機內容太長，改成點標題展開
+const Section: React.FC<{ en: string; zh: string; defaultOpen?: boolean; children: React.ReactNode }> = ({ en, zh, defaultOpen = false, children }) => {
   const t = useT()
   const [open, setOpen] = React.useState(defaultOpen)
   return (
     <section className="grid grid-cols-[140px_1fr] gap-6 max-md:block max-md:border-b max-md:border-gray-mid">
-      <h3 className="sticky top-16 self-start text-xs text-gray-light max-md:hidden">{t(en, zh)}</h3>
+      <h3 className="sticky top-0 self-start text-xs text-gray-light max-md:hidden">{t(en, zh)}</h3>
       <button
         type="button"
         onClick={() => setOpen(o => !o)}
@@ -35,8 +35,8 @@ export const Section: React.FC<{ en: string; zh: string; defaultOpen?: boolean; 
   )
 }
 
-// 數字條列；有 desc 時第二行灰字說明
-const NumberedList: React.FC<{ items: { en: string; zh: string; descEn?: string; descZh?: string }[] }> = ({ items }) => {
+// 數字條列；有 desc 時第二行灰字說明（訂單頁的使用說明也用）
+export const NumberedList: React.FC<{ items: { en: string; zh: string; descEn?: string; descZh?: string }[] }> = ({ items }) => {
   const t = useT()
   return (
     <ol className={items.some(r => r.descZh) ? 'space-y-3' : 'space-y-1'}>

@@ -62,6 +62,28 @@
 .dialog-closing { animation: dialogFadeOut 0.2s ease-in forwards; pointer-events: none; }
 .dialog-closing .dialog-box { animation: dialogScaleOut 0.2s ease-in forwards; }
 
+/* 下拉／彈出選單（2026-12-15 Bernard：原本直接 pop 出來、直接收）：開＝從觸發鈕那一角由 90% 放大淡入，關＝縮回去（hooks/useDialogExit 的 usePopExit，時間要跟它一樣）。
+   起點各處給 origin-*（往下開靠右＝origin-top-right…；Select 依清單往上／下、對齊左／右算）。系統設定減少動態時不播、關掉直接消失 */
+@keyframes popIn { from { opacity: 0; scale: 0.9; } }
+@keyframes popOut { to { opacity: 0; scale: 0.9; } }
+.pop-in { animation: popIn 0.15s ease-out; }
+.pop-closing { animation: popOut 0.15s ease-in forwards; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) {
+  .pop-in { animation: none; }
+  .pop-closing { display: none; }
+}
+
+/* 清單進場（hooks/useStaggerOnce）：容器加 .stagger，直接子元素一列一列淡入、往上浮 16px，每列晚 40ms；
+   第 10 列以後跟第 10 列一起（通常已在畫面外，不讓長清單拖太久）。系統設定減少動態時不播 */
+@keyframes staggerIn { from { opacity: 0; translate: 0 16px; } }
+.stagger > * { animation: staggerIn 0.4s ease-out backwards; animation-delay: calc(var(--i, 9) * 40ms); }
+.stagger > :nth-child(1) { --i: 0; } .stagger > :nth-child(2) { --i: 1; } .stagger > :nth-child(3) { --i: 2; }
+.stagger > :nth-child(4) { --i: 3; } .stagger > :nth-child(5) { --i: 4; } .stagger > :nth-child(6) { --i: 5; }
+.stagger > :nth-child(7) { --i: 6; } .stagger > :nth-child(8) { --i: 7; } .stagger > :nth-child(9) { --i: 8; }
+@media (prefers-reduced-motion: reduce) {
+  .stagger > * { animation: none; }
+}
+
 /* 右側滑入面板（後台文字內容的段落編輯） */
 @keyframes slideInRight {
   from { transform: translateX(100%); }
@@ -76,8 +98,17 @@
 .drawer-right { animation: slideInRight 0.2s ease-out; }
 .drawer-right.dialog-closing { animation: slideOutRight 0.2s ease-in forwards; }
 
+/* 清單／現況切換（utils/pageSlide 的 crossfade，2026-12-18 Bernard）：只有內容那塊（.view-fade）淡入淡出＝它自己一層、用預設動畫；
+   整頁那層不動，切換鈕、左欄直接換成新的（新畫面在上面、不透明，蓋掉舊的） */
+html[data-fade] .view-fade { view-transition-name: view-fade; }
+html[data-fade]::view-transition-old(root),
+html[data-fade]::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
 /* 手機推頁（通知頁，utils/pageSlide）：新的一頁整頁從右邊蓋上來，返回時往右退出去；
-   底下那一頁不動（預設是淡入淡出，關掉），底部分頁列自己一層（BottomNav 的 view-transition-name）也不動 */
+   底下那一頁跟著往左退 30%（預設是淡入淡出，關掉），底部分頁列自己一層（BottomNav 的 view-transition-name）不動 */
 html[data-slide]::view-transition-old(root),
 html[data-slide]::view-transition-new(root) {
   animation: none;
@@ -87,4 +118,13 @@ html[data-slide]::view-transition-new(root) {
   html[data-slide="push"]::view-transition-new(root) { animation: slideInRight 0.3s ease-out; }
   /* forwards：播完停在畫面外。沒寫的話動畫結束到轉場收掉之間有一個畫格，舊畫面截圖跳回原位蓋滿整頁＝閃一下剛離開的那頁（2026-12-06 Bernard 回報） */
   html[data-slide="pop"]::view-transition-old(root) { animation: slideOutRight 0.3s ease-in forwards; z-index: 1; }
+  /* 底下那一頁被推到左邊（2026-12-12 Bernard）：同 iOS 只退 30%，比上面那頁慢，看起來是被蓋上來的那頁推走；返回時從左邊回來 */
+  html[data-slide="push"]::view-transition-old(root) { animation: pushedLeft 0.3s ease-out forwards; }
+  html[data-slide="pop"]::view-transition-new(root) { animation: backFromLeft 0.3s ease-in; }
+}
+@keyframes pushedLeft {
+  to { transform: translateX(-30%); }
+}
+@keyframes backFromLeft {
+  from { transform: translateX(-30%); }
 }

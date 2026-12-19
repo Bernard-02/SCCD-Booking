@@ -131,18 +131,20 @@ begin
        or (v_order ->> 'end_date')::date < (v_order ->> 'start_date')::date then
       raise exception '租借日期不正確，請重新選擇';
     end if;
-    -- 過了今天的最後營業時間，起租日、歸還日都不能是今天（設備、空間都一樣）：今天已經沒辦法取件、歸還——
-    -- 歸還日 Bernard 2026-11-14（隔天取件當下就逾期，mark_overdue）、起租日 2026-12-07。歸還日不會早於起租日，看起租日就夠。
-    -- 最後營業時間跟著學會的班（2026-12-07 Bernard）：晚班有開 19:00、晚班休息只開午班 13:00、兩班都沒開（週六日、整天公休）今天整天不能借。
-    -- 同前端 timeUtils.minEndDate／periodExpired；班的結束時間同上面雷切機那段，學會改時間要一起改
-    if (v_order ->> 'start_date')::date = v_today
-       and (now() at time zone 'Asia/Taipei')::time >= (case
-         when extract(isodow from v_today) in (6, 7)
-           or exists (select 1 from public.closed_dates c where c.day = v_today and c.shift = 'all') then time '00:00'
-         when not exists (select 1 from public.closed_dates c where c.day = v_today and c.shift = 'evening') then time '19:00'
-         when not exists (select 1 from public.closed_dates c where c.day = v_today and c.shift = 'noon') then time '13:00'
-         else time '00:00' end) then
-      raise exception '今天的營業時間已過，請選明天以後的日期';
+    -- 起租日最早＝學會下一個還有班的日子（設備、空間都一樣；2026-12-08 Bernard）：今天還有沒結束的班（午班 13:00、晚班 19:00，
+    -- 休息的班不算）就是今天，否則往後第一個有開班的日子——週一～四關門後＝明天、週五關門後與週六日＝週一、連假＝假期後第一天。
+    -- 起租日之前沒有班可以繳押金取件。歸還日不會早於起租日，看起租日就夠（歸還日 2026-11-14、起租日 2026-12-07 起看這條）。
+    -- 同前端 timeUtils.minEndDate／periodExpired；班的結束時間同下面雷切機那段，學會改時間要一起改
+    if (v_order ->> 'start_date')::date < (
+      select coalesce(min(g::date), v_today + 60)
+        from generate_series(v_today, v_today + 59, interval '1 day') g
+        where extract(isodow from g) not in (6, 7)
+          and exists (select 1 from (values ('noon', time '13:00'), ('evening', time '19:00')) s(shift, ends)
+                      where not exists (select 1 from public.closed_dates c
+                                        where c.day = g::date and c.shift in ('all', s.shift))
+                        and (g::date > v_today or (now() at time zone 'Asia/Taipei')::time < s.ends))
+    ) then
+      raise exception '系學會現在沒有營業，起租日請從下一個營業日開始選';
     end if;
     if v_is_equip and v_order ->> 'booking_type' = 'mass-personal'
        and (v_order ->> 'start_date')::date < v_today + 3 then
@@ -493,19 +495,24 @@ as $$
 $$;
 
 -- 查詢指定時段被佔用的空間（區塊／教室）id（給地圖與教室列表顯示；不含個資）
+-- on_hold＝佔著的單裡有押金還沒繳的（同 equipment_reserved；沒繳會自動取消、空出來），給教室列表的「待繳押金」（2026-12-18 Bernard）
+-- 回傳多一欄，create or replace 改不了回傳型別，所以先 drop（前端沒有這欄時當 false）
+drop function if exists public.space_occupied(date, date);
 create or replace function public.space_occupied(p_start date, p_end date)
-returns table(item_id text)
+returns table(item_id text, on_hold boolean)
 language sql
 security definer set search_path = public
 stable
 as $$
-  select distinct oi.item_id
+  select oi.item_id,
+         bool_or(o.status = 'pending' and o.deposit_paid_at is null) as on_hold
   from public.order_items oi
   join public.orders o on o.id = oi.order_id
   where oi.item_type in ('space-block', 'classroom')
     and o.status in ('pending', 'in-progress', 'overdue')
     and o.start_date <= p_end
-    and (o.end_date >= p_start or o.status = 'overdue'); -- 逾期沒還一直佔到還回來
+    and (o.end_date >= p_start or o.status = 'overdue') -- 逾期沒還一直佔到還回來
+  group by oi.item_id;
 $$;
 
 -- 學生延期已改走 extend_my_order_partial（partial-extend.sql，全勾＝整單延，含撞期／封鎖檢查），舊版移除（2026-10-04）

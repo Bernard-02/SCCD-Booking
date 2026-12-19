@@ -102,7 +102,7 @@ export const useItemName = (): ((id: string, zh: string) => string) => {
  * 後台已經有剛好同一對的組合就不重複加。
  */
 let bundlesPromise: Promise<Bundle[]> | null = null
-export const loadBundles = (): Promise<Bundle[]> => {
+const loadBundles = (): Promise<Bundle[]> => {
   if (!bundlesPromise) {
     bundlesPromise = Promise.all([
       supabase
@@ -149,12 +149,9 @@ const mapRow = (row: EquipmentRow): Equipment => ({
   category: row.category,
   location: row.location ?? '',
   name: row.name,
-  status: '',
   mainImage: imageSrc(row.image_url),
   originalQuantity: row.stock_quantity,
-  availableQuantity: row.stock_quantity,
-  deposit: row.deposit,
-  description: ''
+  deposit: row.deposit
 })
 
 let cache: EquipmentData | null = null
@@ -197,12 +194,17 @@ export async function fetchEquipmentReserved(
     p_end: endDate
   })
   if (error) throw error
-  return Object.fromEntries(
-    (data as { item_id: string; reserved: number; on_hold: number }[]).map(row => [
-      row.item_id,
-      { reserved: Number(row.reserved), onHold: Number(row.on_hold) }
-    ])
-  )
+  const rows = data as { item_id: string; reserved: number; on_hold: number }[]
+  // 臨時（2026-12-15）：本機 dev 併進假借用（devFakeBookings.ts），build 不會帶進去；看完刪掉這行
+  if (import.meta.env.DEV) rows.push(...(await import('./devFakeBookings')).fakeEquipmentReserved(startDate, endDate))
+  // 同一設備可能有好幾列（假借用併進來時），加總
+  const out: Record<string, ReservedInfo> = {}
+  for (const row of rows) {
+    const r = (out[row.item_id] ??= { reserved: 0, onHold: 0 })
+    r.reserved += Number(row.reserved)
+    r.onHold += Number(row.on_hold)
+  }
+  return out
 }
 
 /**
@@ -271,11 +273,40 @@ export async function fetchEquipmentReservedDaily(
 ): Promise<Record<string, Record<string, number>>> {
   const { data, error } = await supabase.rpc('equipment_reserved_daily', { p_start: startDate, p_end: endDate })
   if (error) throw error
+  const rows = data as { item_id: string; day: string; reserved: number }[]
+  // 臨時（2026-12-15）：本機 dev 併進假借用（devFakeBookings.ts），build 不會帶進去；看完刪掉這行
+  if (import.meta.env.DEV) rows.push(...(await import('./devFakeBookings')).fakeEquipmentReservedDaily(startDate, endDate))
   const out: Record<string, Record<string, number>> = {}
-  for (const row of data as { item_id: string; day: string; reserved: number }[]) {
-    ;(out[row.item_id] ??= {})[row.day] = Number(row.reserved)
+  for (const row of rows) {
+    const m = (out[row.item_id] ??= {})
+    m[row.day] = (m[row.day] ?? 0) + Number(row.reserved)
   }
   return out
+}
+
+/** 設備頁的佔用（整段＋逐日；逐日 RPC 不在時 daily＝null，退回整段判定） */
+interface EquipmentAvailability {
+  reserved: Record<string, ReservedInfo>
+  daily: Record<string, Record<string, number>> | null
+}
+// 留一份在記憶體（2026-12-18 Bernard：點進設備頁先畫「沒人借」再閃成真的狀態）：同一段日期再打開直接畫手上那份、背景再抓新的；
+// 選日期時 DateSelectionProvider 就先抓（不用等進設備頁）。同一段日期同時只會有一個請求在跑
+const availCache = new Map<string, EquipmentAvailability>()
+const availInflight = new Map<string, Promise<EquipmentAvailability>>()
+export const cachedEquipmentAvailability = (startDate: string, endDate: string) => availCache.get(`${startDate}_${endDate}`)
+export function loadEquipmentAvailability(startDate: string, endDate: string): Promise<EquipmentAvailability> {
+  const key = `${startDate}_${endDate}`
+  let p = availInflight.get(key)
+  if (!p) {
+    p = Promise.all([
+      fetchEquipmentReserved(startDate, endDate),
+      fetchEquipmentReservedDaily(startDate, endDate).catch(err => { console.warn('逐日佔用 RPC 不可用，退回整段判定:', err); return null })
+    ])
+      .then(([reserved, daily]) => { const v = { reserved, daily }; availCache.set(key, v); return v })
+      .finally(() => availInflight.delete(key))
+    availInflight.set(key, p)
+  }
+  return p
 }
 
 /** 設備現況展開的一筆借用（supabase/status-bookings.sql）。borrower 只有登入才有：「學號 王O明」；days＝分時段設備只佔的那幾天 */
@@ -286,15 +317,20 @@ export interface EquipmentBooking {
   days: string[] | null
   status: 'pending' | 'in-progress' | 'overdue'
   borrower: string | null
+  /** 使用原因（只有登入才有；supabase/status-bookings.sql 還沒重貼時也是 null） */
+  reason: string | null
 }
 
 /** 該時段各設備的逐筆借用：item_id → 依起租日排的每一筆。RPC 還沒執行時會 throw，現況表就不給展開 */
 export async function fetchEquipmentBookings(startDate: string, endDate: string): Promise<Record<string, EquipmentBooking[]>> {
   const { data, error } = await supabase.rpc('equipment_bookings', { p_start: startDate, p_end: endDate })
   if (error) throw error
+  const rows = data as { item_id: string; quantity: number; start_date: string; end_date: string; days: string[] | null; status: EquipmentBooking['status']; borrower: string | null; reason?: string | null }[]
+  // 臨時（2026-12-15）：本機 dev 併進假借用（devFakeBookings.ts），build 不會帶進去；看完刪掉這行
+  if (import.meta.env.DEV) rows.push(...(await import('./devFakeBookings')).fakeEquipmentBookings(startDate, endDate))
   const out: Record<string, EquipmentBooking[]> = {}
-  for (const r of data as { item_id: string; quantity: number; start_date: string; end_date: string; days: string[] | null; status: EquipmentBooking['status']; borrower: string | null }[]) {
-    ;(out[r.item_id] ??= []).push({ quantity: r.quantity, start: r.start_date, end: r.end_date, days: r.days, status: r.status, borrower: r.borrower })
+  for (const r of rows) {
+    ;(out[r.item_id] ??= []).push({ quantity: r.quantity, start: r.start_date, end: r.end_date, days: r.days, status: r.status, borrower: r.borrower, reason: r.reason ?? null })
   }
   return out
 }

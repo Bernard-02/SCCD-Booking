@@ -13,7 +13,7 @@ const stateOf = (s: Shift, d: string): SlotState =>
 
 const open = (initial: Record<Shift, string[]> = { noon: [], evening: [] }) => {
   const onConfirm = vi.fn()
-  render(<ShiftDialog title="雷切機：選擇時段" titleEn="" days={DAYS} stateOf={stateOf} initial={initial} deposit={1000} onConfirm={onConfirm} onCancel={vi.fn()} />)
+  render(<ShiftDialog title="雷切機：選擇時段" titleEn="" days={DAYS} stateOf={stateOf} initial={initial} onConfirm={onConfirm} onCancel={vi.fn()} />)
   return onConfirm
 }
 const cells = (name: string | RegExp) => screen.getAllByRole('button', { name })

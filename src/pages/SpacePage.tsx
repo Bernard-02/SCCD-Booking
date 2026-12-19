@@ -4,7 +4,7 @@
 
 import { BTN, BTN_INVERT, BTN_TOOL, legendFilterCls } from '@/components/common/btn'
 import React, { useState, useMemo, useRef, useEffect } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import Header from '../components/layouts/Header'
 import BackButton from '../components/common/BackButton'
 import Footer from '../components/layouts/Footer'
@@ -12,13 +12,13 @@ import DatePickerBar from '../components/DatePickerBar'
 import SpaceAreaMap from '../components/space/SpaceAreaMap'
 import ClassroomList from '../components/space/ClassroomList'
 import DailyStatus, { StatusLegend, ViewToggle, loadSpaceStatus, type View } from '../components/common/DailyStatus'
-import { useSpaceBlocks, useClosedSpaceBlocks, fetchOccupiedSpaces, fetchOccupiedSpacesDaily } from '../services/spaceService'
-import { toDateKey, rescheduleCategory } from '../components/cart/cartHelpers'
+import { useSpaceBlocks, useClosedSpaceBlocks, cachedSpaceAvailability, loadSpaceAvailability } from '../services/spaceService'
+import { toDateKey, rescheduleCategory, readCart } from '../components/cart/cartHelpers'
 import { dayKeysBetween, fromDateKey } from '../utils/timeUtils'
 import PartialDialog from '../components/common/PartialDialog'
 import { useCart, loginPath, takePendingSelection } from '../hooks/useCart'
 import { useDateSelection } from '../contexts/DateSelectionContext'
-import Toast from '../components/common/Toast'
+import { useToast } from '../hooks/useToast'
 import { useAuth } from '../contexts/AuthContext'
 import { isSophomoreOrAbove } from '../utils/gradeUtils'
 import { sortBlockIds } from '../components/cart/cartHelpers'
@@ -47,7 +47,6 @@ const SpacePage: React.FC = () => {
   const { cart, addToCart, removeFromCart, rescheduleCart, isSuspended } = useCart()
   const { getCurrentSpaceDates, setSpaceDates } = useDateSelection()
   const { currentUser, isAuthenticated } = useAuth()
-  const location = useLocation()
   const navigate = useNavigate()
 
   // 獲取當前模式的日期
@@ -60,35 +59,41 @@ const SpacePage: React.FC = () => {
   const spaceBlocks = useSpaceBlocks()
   const closedSpaces = useClosedSpaceBlocks() // 後台關閉的（A508、後陽台）：只在現況表列出來
 
-  // 該時段被生效訂單佔用的空間 id（區塊＋教室）
-  const [occupiedIds, setOccupiedIds] = useState<string[]>([])
-  // 逐日佔用（部分時段可借用，supabase/partial-availability.sql）；RPC 不在時為 null → 全部當整段已租
-  const [occupiedDays, setOccupiedDays] = useState<Record<string, Set<string>> | null>(null)
-  // 正在開選段 popup 的格子
-  const [partialBlock, setPartialBlock] = useState<string | null>(null)
   const occupiedStartKey = spaceDates.startDate ? toDateKey(spaceDates.startDate) : null
   const occupiedEndKey = spaceDates.endDate ? toDateKey(spaceDates.endDate) : null
-  // 目前區間的佔用查完了沒（登入回來自動加入要等它）
-  const [occupiedLoaded, setOccupiedLoaded] = useState(false)
+  // 這段日期手上已經有的佔用（spaceService 留在記憶體的那份）：有就第一個畫面直接畫真的狀態，背景再抓新的
+  const cachedOcc = occupiedStartKey && occupiedEndKey ? cachedSpaceAvailability(occupiedStartKey, occupiedEndKey) : undefined
+  // 該時段被生效訂單佔用的空間 id（區塊＋教室）
+  const [occupiedIds, setOccupiedIds] = useState<string[]>(() => cachedOcc?.ids ?? [])
+  // 逐日佔用（部分時段可借用，supabase/partial-availability.sql）；RPC 不在時為 null → 全部當整段已租
+  const [occupiedDays, setOccupiedDays] = useState<Record<string, Set<string>> | null>(() => cachedOcc?.days ?? null)
+  // 佔著的單押金還沒繳的（教室列表「待繳押金」）
+  const [onHoldIds, setOnHoldIds] = useState<string[]>(() => cachedOcc?.onHold ?? [])
+  // 正在開選段 popup 的格子
+  const [partialBlock, setPartialBlock] = useState<string | null>(null)
+  // 目前區間的佔用查完了沒（登入回來自動加入要等它；地圖、格子清單、教室也等它才顯示，見 occupiedReady）
+  const [occupiedLoaded, setOccupiedLoaded] = useState(!!cachedOcc)
 
   useEffect(() => {
-    setOccupiedLoaded(false)
     if (!occupiedStartKey || !occupiedEndKey) {
+      setOccupiedLoaded(false)
       setOccupiedIds([])
       setOccupiedDays(null)
+      setOnHoldIds([])
       return
     }
+    const hit = cachedSpaceAvailability(occupiedStartKey, occupiedEndKey)
+    if (hit) { setOccupiedIds(hit.ids); setOccupiedDays(hit.days); setOnHoldIds(hit.onHold) }
+    setOccupiedLoaded(!!hit)
     let mounted = true
-    Promise.allSettled([
-      fetchOccupiedSpaces(occupiedStartKey, occupiedEndKey)
-        .then(ids => { if (mounted) setOccupiedIds(ids) })
-        .catch(err => console.error('讀取空間佔用失敗:', err)),
-      fetchOccupiedSpacesDaily(occupiedStartKey, occupiedEndKey)
-        .then(map => { if (mounted) setOccupiedDays(map) })
-        .catch(err => { console.warn('逐日佔用 RPC 不可用，退回整段判定:', err); if (mounted) setOccupiedDays(null) })
-    ]).then(() => { if (mounted) setOccupiedLoaded(true) })
+    loadSpaceAvailability(occupiedStartKey, occupiedEndKey)
+      .then(v => { if (mounted) { setOccupiedIds(v.ids); setOccupiedDays(v.days); setOnHoldIds(v.onHold) } })
+      .catch(err => console.error('讀取空間佔用失敗:', err))
+      .finally(() => { if (mounted) setOccupiedLoaded(true) })
     return () => { mounted = false }
   }, [occupiedStartKey, occupiedEndKey])
+  // 選了日期、這段的佔用還沒到（手上也沒有）時，地圖／格子清單／教室先藏著：不然會先畫「沒人借」的綠，再閃成真的狀態（2026-12-18 Bernard）
+  const occupiedReady = !hasSelectedDates || occupiedLoaded
 
   // 部分時段：區間每一天；有逐日資料時，只佔幾天的格子是「部分」（橘），整段都被佔的才是已租（粉）
   const spaceRangeDays = useMemo(
@@ -148,43 +153,10 @@ const SpacePage: React.FC = () => {
     })
   }
 
-  // 從購物車導航過來時，自動選擇對應的區域
-  useEffect(() => {
-    const state = location.state as { selectedBlock?: string; selectedArea?: string } | null
-    if (state?.selectedArea) {
-      // Area 到 SubCategory 的映射
-      const areaToSubCategoryMap: Record<string, string> = {
-        'square': 'Square',
-        'front-terrace': 'FrontTerrace',
-        'back-terrace': 'BackTerrace',
-        'glass-wall': 'GlassWall',
-        'corridor': 'CasePermitArea',
-        'pillar': 'CasePermitArea',
-        'classroom': 'Classroom'
-      }
-
-      const subCategory = areaToSubCategoryMap[state.selectedArea]
-
-      if (subCategory === 'Classroom') {
-        setSelectedMainCategory('Classroom')
-        setSelectedSubCategory(null)
-      } else if (subCategory) {
-        setSelectedMainCategory('NumberedArea')
-        setSelectedSubCategory(subCategory)
-      }
-    }
-  }, [location.state])
-
-  // Toast 狀態
-  const [toastInfo, setToastInfo] = useState<{ show: boolean; message: string; type: 'success' | 'error' }>({
-    show: false,
-    message: '',
-    type: 'success'
-  })
-
-  const showToast = (message: string, type: 'success' | 'error' = 'success') => {
-    setToastInfo({ show: true, message, type })
-  }
+  // Toast：共用的 useToast（2026-12-18 改，原本自己一份、不能帶復原鈕）；這頁預設 success
+  const { showToast: show, toastElement } = useToast()
+  const showToast = (message: string, type: 'success' | 'error' = 'success', undo?: { label: string; run: () => void }) =>
+    show(message, type, undo)
 
   // 從購物車中取得已加入的區塊 ID
   const cartBlockIds = useMemo(() => {
@@ -257,10 +229,32 @@ const SpacePage: React.FC = () => {
   }
 
   const handleBlockSelect = (blockId: string) => {
-    // 如果該區塊已在購物車中，則移除
+    // 如果該區塊已在購物車中，則移除；toast 可以復原（2026-12-18 Bernard：地圖上誤點不用再選一次、加一次）。
+    // 復原前先重查那段日期的佔用：購物車不佔位，拿掉之後可能被別人借走了（那段裡有任何一天被佔就不能加回去）；
+    // 沒被借走才把拿掉的那幾筆加回當下的購物車（readCart，中間又動過也不會蓋掉），照樣走加入的檢查
     if (cartBlockIds.includes(blockId)) {
+      const removed = cart.filter(i => i.id === blockId)
+      const { startDate, endDate } = removed[0]
       removeFromCart(blockId)
-      showToast(t(`Removed ${blockId} from your list`, `已從清單移除 ${blockId}`))
+      showToast(t(`Removed ${blockId} from your list`, `已從清單移除 ${blockId}`), 'success', {
+        label: t('Undo', '復原'),
+        // 重查是非同步的，結果的 toast 會在這個 toast 收掉之後才跳（同步跳會被按完復原後的關閉蓋掉）
+        run: () => {
+          loadSpaceAvailability(startDate, endDate)
+            .then(v => {
+              // 地圖畫的正是這段日期的話，順便換上新的佔用：被借走的那格馬上變成已租
+              if (startDate === occupiedStartKey && endDate === occupiedEndKey) { setOccupiedIds(v.ids); setOccupiedDays(v.days); setOnHoldIds(v.onHold) }
+              if (v.ids.includes(blockId)) {
+                showToast(t(`${blockId} was booked by someone else in the meantime, so it can’t be restored.`, `${blockId} 剛剛被別人借走了，無法復原`), 'error')
+                return
+              }
+              const back = addToCart(removed, readCart())
+              if (back.ok) showToast(t(`Restored ${blockId}`, `已復原 ${blockId}`))
+              else showToast(back.reason || t('Couldn’t undo.', '無法復原'), 'error')
+            })
+            .catch(() => showToast(t('Couldn’t check whether it’s still available. Please add it again.', '無法確認是否還能借，請重新加入'), 'error'))
+        }
+      })
       return
     }
 
@@ -567,8 +561,9 @@ const SpacePage: React.FC = () => {
         </div>
         <div className="container flex flex-1 gap-6 overflow-hidden items-stretch max-lg:flex-col max-lg:gap-3 max-lg:overflow-y-auto">
           {/* 左側欄位：20% */}
-          {/* 桌機側欄比畫面高時（矮的螢幕、編號區展開＋現況圖例）整欄可以往下捲，不會互相蓋住 */}
-          <div className="w-[20%] max-lg:w-full flex-shrink-0 flex flex-col overflow-hidden lg:overflow-y-auto lg:overflow-x-hidden relative">
+          {/* 桌機側欄比畫面高時（矮的螢幕、編號區展開＋現況圖例）整欄可以往下捲，不會互相蓋住；
+              白色細捲軸看得出還有東西（2026-12-18，同設備頁：原本捲軸藏著，「教室」被切一半像是不見了） */}
+          <div className="w-[20%] max-lg:w-full flex-shrink-0 flex flex-col overflow-hidden lg:overflow-y-auto lg:overflow-x-hidden custom-scrollbar relative">
             {/* 返回上一頁＋標題在箭頭下方；手機（md 以下）這兩個在 Header，這列只剩右邊的鈕 */}
             <div className="flex-shrink-0 max-lg:flex max-lg:items-center max-lg:gap-3">
               <BackButton className="max-md:hidden" />
@@ -714,13 +709,14 @@ const SpacePage: React.FC = () => {
           </div>
 
           {/* 右側欄位：80%；右上角放清單／現況切換（桌機，同設備頁），教室的話左邊再一個搜尋框。現況時 lg 以下 min-h-0：表格自己捲、表頭才釘得住 */}
-          <div className={`relative w-[80%] max-lg:w-full min-w-0 flex-1 flex gap-12 max-lg:flex-col max-lg:gap-4 ${view === 'status' ? 'max-lg:min-h-0' : ''}`}>
+          {/* view-fade：清單／現況切換時只有這塊淡入淡出（utils/pageSlide 的 crossfade） */}
+          <div className={`view-fade relative w-[80%] max-lg:w-full min-w-0 flex-1 flex gap-12 max-lg:flex-col max-lg:gap-4 ${view === 'status' ? 'max-lg:min-h-0' : ''}`}>
             {view === 'status' && <DailyStatus rows={statusRows} />}
             {/* 編號區內容：常駐不卸載，只切 display（contents＝不影響原本 flex 版面）。
                 卸載會讓每次切回都重抓／重注入 SVG、重綁所有格子事件，卡住側欄展開動畫 */}
             <div className={isNumberedAreaSelected && view === 'list' ? 'contents' : 'hidden'}>
-                {/* 左側：70% - 地圖區域 */}
-                <div className="relative w-[70%] h-full flex items-center justify-center overflow-hidden max-lg:w-full max-lg:h-auto max-lg:aspect-[4/3] max-md:aspect-square max-lg:flex-shrink-0">
+                {/* 左側：70% - 地圖區域（佔用或格子定義還沒到時 invisible：照樣掛著、佔位，SVG 不用重注入；沒有格子定義地圖上不了色） */}
+                <div className={`relative w-[70%] h-full flex items-center justify-center overflow-hidden max-lg:w-full max-lg:h-auto max-lg:aspect-[4/3] max-md:aspect-square max-lg:flex-shrink-0 ${occupiedReady && Object.keys(spaceBlocks).length > 0 ? '' : 'invisible'}`}>
                   {/* 未開放區域提示：覆蓋在地圖上方置中；pointer-events-none 不擋地圖檢視 */}
                   {selectedAreaClosed && (
                     <div className="absolute top-4 left-1/2 -translate-x-1/2 z-10 pointer-events-none flex items-center gap-2 rounded-xl bg-black/80 pl-3 pr-4 py-3 text-sm text-white whitespace-nowrap">
@@ -757,56 +753,27 @@ const SpacePage: React.FC = () => {
 
                 {/* 右側：30% - 借用資訊面板；桌機上面留 60px 給右上角的清單／現況切換 */}
                 <div className="w-[30%] h-full flex flex-col lg:pt-[60px] max-lg:w-full max-lg:h-auto">
-                  {/* 狀態篩選 Legend - 可點擊 */}
-                  {/* 顏色與 numbered-area.css 的 SVG 格子顏色一致 */}
+                  {/* 圖例：只看、不能點（2026-12-18 Bernard：地圖一眼就看得出來，不用篩選；原本是篩選鈕，但篩選只作用在教室清單，在這裡點了地圖沒反應）。
+                      顏色與 numbered-area.css 的 SVG 格子顏色一致：可借用 green/50、已租 pink（is-rented）、部分 orange、已選 green（is-selected） */}
                   <Collapse open={legendOpen} below="lg">
-                  <div className="mb-6 flex flex-col items-start gap-3 relative z-20 max-lg:mb-3 max-lg:flex-row max-lg:flex-wrap max-lg:gap-x-4 max-lg:gap-y-1">
-                    <button
-                      onClick={() => toggleStatusFilter('available')}
-                      className={legendFilterCls(statusFilters.has('available'))}
-                    >
-                      {/* Available: 不透明淺綠色 color-mix(in srgb, var(--color-green) 50%, transparent) */}
-                      <div className="w-3 h-3 bg-green/50"></div>
-                      <span>
-                        {t('Available', '可借用')}
-                      </span>
-                    </button>
-
-                    <button
-                      onClick={() => toggleStatusFilter('unavailable')}
-                      className={legendFilterCls(statusFilters.has('unavailable'))}
-                    >
-                      {/* Unavailable: pink，與 SVG is-rented 一致 */}
-                      <div className="w-3 h-3 bg-pink"></div>
-                      <span>
-                        {t('Unavailable', '不可借用')}
-                      </span>
-                    </button>
-
-                    <button
-                      onClick={() => toggleStatusFilter('partial')}
-                      className={legendFilterCls(statusFilters.has('partial'))}
-                    >
-                      {/* Partial: orange */}
-                      <div className="w-3 h-3 bg-orange"></div>
-                      <span>
-                        {t('Partially Available', '部分時段可借用')}
-                      </span>
-                    </button>
-
-                    {/* Selected: green，與 SVG is-selected 一致 */}
-                    <div className="flex items-center gap-2">
-                      <div className="w-3 h-3 bg-green"></div>
-                      <span className="text-xs text-white">
-                        {t('Selected', '已選擇')}
-                      </span>
-                    </div>
+                  <div className="mb-6 flex flex-col items-start gap-3 relative z-20 text-xs text-white max-lg:mb-3 max-lg:flex-row max-lg:flex-wrap max-lg:gap-x-4 max-lg:gap-y-1">
+                    {[
+                      ['bg-green/50', t('Available', '可借用')],
+                      ['bg-pink', t('Unavailable', '不可借用')],
+                      ['bg-orange', t('Partially Available', '部分時段可借用')],
+                      ['bg-green', t('Selected', '已選擇')],
+                    ].map(([swatch, label]) => (
+                      <div key={swatch} className="flex items-center gap-2">
+                        <div className={`w-3 h-3 ${swatch}`}></div>
+                        <span>{label}</span>
+                      </div>
+                    ))}
                   </div>
                   </Collapse>
 
                   {/* lg 以下的格子清單：手機上地圖格子太小（玻璃牆最窄 2.4px）點不到；顏色與點擊同地圖（SpaceAreaMap） */}
                   {areaBlockIds.length > 0 && (
-                    <div className="lg:hidden mb-6 flex flex-wrap gap-2">
+                    <div className={`lg:hidden mb-6 flex flex-wrap gap-2 ${occupiedReady ? '' : 'invisible'}`}>
                       {areaBlockIds.map(id => {
                         const inCart = cartBlockIds.includes(id)
                         const rented = rentedIds.includes(id)
@@ -911,12 +878,14 @@ const SpacePage: React.FC = () => {
             </div>
 
             {/* 教室內容：同樣常駐，只切 display */}
-            <div className={`w-full h-full flex-col ${selectedMainCategory === 'Classroom' && view === 'list' ? 'flex' : 'hidden'}`}>
+            <div className={`w-full h-full flex-col ${selectedMainCategory === 'Classroom' && view === 'list' ? 'flex' : 'hidden'} ${occupiedReady ? '' : 'invisible'}`}>
               <ClassroomList
                 classrooms={filteredClassrooms}
                 onAdd={handleClassroomAdd}
                 occupiedIds={rentedIds}
                 partialIds={partialIds}
+                onHoldIds={onHoldIds}
+                ready={occupiedReady}
               />
             </div>
           </div>
@@ -929,13 +898,7 @@ const SpacePage: React.FC = () => {
       <Footer />
 
       {/* Toast 通知 */}
-      {toastInfo.show && (
-        <Toast
-          message={toastInfo.message}
-          type={toastInfo.type}
-          onClose={() => setToastInfo(prev => ({ ...prev, show: false }))}
-        />
-      )}
+      {toastElement}
     </div>
   )
 }

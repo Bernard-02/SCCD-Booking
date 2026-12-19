@@ -25,21 +25,26 @@ import Collapse from '../components/common/Collapse'
 import { navItemCls, NAV_ITEM } from '../components/common/navItem'
 import Toast from '../components/common/Toast'
 import ConfirmDialog from '../components/common/ConfirmDialog'
+import InfoDialog, { type InfoDialogTab } from '../components/common/InfoDialog'
+import { NumberedList } from '../components/common/SectionsContent'
 import { changePassword, fetchBackendAccess, updateMyPhone } from '../services/authService'
 import { fetchMyOrders, extendMyOrderPartial, fetchClosedDates, fetchDutySlots, modifyMyOrder, changeMyPickup, cancelMyOrder, penaltyOwed } from '../services/ordersService'
 import type { OrderRow } from '../services/ordersService'
 import { loadItemImages, useItemName } from '../services/equipmentService'
 import { classLabel } from '../utils/gradeUtils'
-import { AWAITING_PICKUP_META, FilterMenu, STATUS_META, SearchBox } from '../components/admin/adminUi'
+import { AWAITING_PICKUP_META, FilterMenu, STATUS_META, SearchBox, Select } from '../components/admin/adminUi'
 import { monthsTouched, slotClosed, slotEnd, slotLabel, pendingMsRemaining, pendingDeadline, lastPayTime, dateTimeLabel, displayOrderStatus, effectiveReturnDeadline, overduePenalty, overdueBusinessDays, SUSPENSION_OVERDUE_DAYS, isWithinExtendWindow, type DutySlot } from '../utils/timeUtils'
 import { useSuspension } from '../hooks/useSuspension'
 import { useToast } from '../hooks/useToast'
 import { useT } from '../stores/langStore'
 import { useIsMobile } from '../hooks/useIsMobile'
+import { zipLines } from '../data/siteContent'
+import { useSiteContent } from '../services/contentService'
 
 // 訂單狀態的英文（顏色與中文用後台的 STATUS_META）
 const STATUS_EN: Record<OrderStatus, string> = { pending: 'Pending', 'in-progress': 'In Progress', overdue: 'Overdue', returned: 'Returned', canceled: 'Canceled' }
-const FINE_DUE_META = { color: 'var(--color-pink)', en: 'Fine Due', zh: '待繳罰款' }
+// 待繳罰款＝同「未完成歸還」的 error 色（2026-12-15 Bernard，原本品牌粉；下面那行「待繳罰款 NT$」本來就是 error）
+const FINE_DUE_META = { color: 'var(--color-error)', en: 'Fine Due', zh: '待繳罰款' }
 // 訂單頁的狀態篩選＝卡片上會出現的每一種狀態標籤（多了待取件、待繳罰款），照流程排
 type StatusKey = OrderStatus | 'pickup' | 'fine'
 const STATUS_FILTERS: StatusKey[] = ['pending', 'pickup', 'in-progress', 'overdue', 'fine', 'returned', 'canceled']
@@ -152,6 +157,9 @@ const ProfilePage: React.FC = () => {
 }
 
 // 工作時計算與訂單狀態判定統一在 utils/timeUtils.ts
+// 訂單卡 ⋯ 選單的動作（'' ＝沒選，Select 的 value 固定空字串）
+type OrderAction = '' | 'receipt' | 'extend' | 'modify' | 'pickup' | 'cancel'
+
 const pickupDayOf = (r: Receipt) => r.pickupDate ?? r.rentalDates[0]
 const depositEndOf = (r: Receipt) => (r.depositDate && r.depositSlot ? slotEnd(r.depositDate, r.depositSlot) : null)
 
@@ -162,8 +170,31 @@ const USER_GUIDE = [
   { en: 'On the return date, please present this receipt at the SA to retrieve your deposit.', zh: '歸還日到期時，憑藉此收據至系學會索取押金。' }
 ]
 
+// 延期規則（2026-12-13 Bernard）：同延期視窗右上角 ⓘ 那份，文字從 site_content 讀（後台「文字內容」可改）
+const ExtendGuide: React.FC = () => {
+  const t = useT()
+  const content = useSiteContent()
+  const example = content('extend.example')
+  return (
+    <>
+      <NumberedList items={zipLines(content('extend.rules'))} />
+      <p className="text-xs text-gray-light leading-relaxed mt-4">{t(example.en, example.zh)}</p>
+    </>
+  )
+}
+
+// 使用說明視窗：同 Header 的 ⓘ（InfoDialog），左邊分類、右邊內容（2026-12-18 Bernard，原本兩段疊在一個確認框裡）
+type GuideTab = 'deposit' | 'extend'
+const GUIDE_TABS: InfoDialogTab<GuideTab>[] = [
+  { id: 'deposit', en: 'Deposit & return', zh: '押金與歸還', Content: () => <NumberedList items={USER_GUIDE} /> },
+  { id: 'extend', en: 'Extension rules', zh: '延期規則', Content: ExtendGuide },
+]
+
 // 上次讀到的訂單（模組層）：切分頁／換頁再進來先顯示這份、背景重抓，不會先空一下；依學號分開，換帳號看不到上一個人的
 let receiptsCache: { studentId?: string; receipts: Receipt[] } | null = null
+// 公休日、值班時段也留一份：不然訂單先畫出來，「請於…前繳交押金」那行、狀態等它們抓到才補上＝閃一下（2026-12-12 Bernard）
+let closedCache: ReadonlySet<string> = new Set()
+let dutiesCache: DutySlot[] | null = null
 
 // 租借歷史區塊
 const RentalHistorySection: React.FC = () => {
@@ -178,12 +209,12 @@ const RentalHistorySection: React.FC = () => {
   const [changingPickup, setChangingPickup] = useState<Receipt | null>(null) // 公休改取件日
   const [searchParams, setSearchParams] = useSearchParams()
   const [now, setNow] = useState(new Date()) // 用於倒數計時更新
-  const [closedDates, setClosedDates] = useState<ReadonlySet<string>>(new Set()) // 臨時公休日
-  const [duties, setDuties] = useState<DutySlot[] | null>(null) // 值班時段：待繳費的單算實際能繳的最後時間
+  const [closedDates, setClosedDates] = useState(closedCache) // 臨時公休日
+  const [duties, setDuties] = useState(dutiesCache) // 值班時段：待繳費的單算實際能繳的最後時間
   const [isExtendDialogOpen, setIsExtendDialogOpen] = useState(false)
   const [extendingReceipt, setExtendingReceipt] = useState<Receipt | null>(null)
   const [openOrder, setOpenOrder] = useState<string | null>(null) // accordion：一次展開一張
-  const [guideOpen, setGuideOpen] = useState(false)
+  const [guideTab, setGuideTab] = useState<GuideTab | null>(null) // null＝使用說明關著
   const [printing, setPrinting] = useState<Receipt | null>(null)  // 正在產生 PDF 的收據
   // 搜尋＋篩選（2026-12-06 Bernard）：搜尋比對單號、品項名稱（中英）、日期、使用原因；篩選＝種類、狀態（多選，沒選＝全部）、月份（借用期間碰到那個月）
   const [query, setQuery] = useState('')
@@ -208,7 +239,8 @@ const RentalHistorySection: React.FC = () => {
   // 從 Supabase 讀取自己的訂單（RLS 只回本人的），組成畫面用的 Receipt 形狀
   const loadOrders = React.useCallback(async () => {
     try {
-      const [orders, images] = await Promise.all([fetchMyOrders(), loadItemImages()])
+      const [orders, images, closed] = await Promise.all([fetchMyOrders(), loadItemImages(), fetchClosedDates()])
+      accountStatus(currentUser?.studentId, orders, closed) // 切到「我的」時帳號狀態直接有
 
       const itemImage = (item: OrderRow['order_items'][number]): string => {
         if (item.item_type === 'equipment') {
@@ -229,8 +261,6 @@ const RentalHistorySection: React.FC = () => {
           category: item.item_type as Receipt['items'][number]['category'],
           quantity: item.quantity,
           deposit: order.as_teacher ? 0 : item.deposit, // 老師名義不顯示押金金額，免得以為還要繳
-          startDate: order.start_date,
-          endDate: order.end_date,
           image: itemImage(item),
           bookingType: order.booking_type,
           changedAt: item.changed_at,
@@ -265,8 +295,8 @@ const RentalHistorySection: React.FC = () => {
 
   useEffect(() => {
     loadOrders()
-    fetchClosedDates().then(setClosedDates)
-    fetchDutySlots().then(setDuties)
+    fetchClosedDates().then(c => setClosedDates(closedCache = c))
+    fetchDutySlots().then(d => setDuties(dutiesCache = d))
   }, [loadOrders])
 
   // 從日期列「修改訂單」跳過來（同類別已有未歸還單）：訂單載入後直接開修改視窗，只開一次
@@ -330,16 +360,8 @@ const RentalHistorySection: React.FC = () => {
     return () => clearInterval(timer)
   }, [])
 
-  // 處理延期按鈕點擊
-  const handleExtendClick = (receipt: Receipt, status: OrderStatus) => {
-    // 只有租借中且未延期過的訂單才能延期；
-    // 過期／取消的訂單已失效，延期沒有意義（overdue、returned、pending 同樣不可）
-    // 並須在原歸還日前三天（含）內提出
-    const endDate = receipt.rentalDates[receipt.rentalDates.length - 1]
-    if (status !== 'in-progress' || receipt.hasExtended || !isWithinExtendWindow(endDate)) {
-      return
-    }
-
+  // 處理延期按鈕點擊（鈕只在 canExtend 時才畫，條件見 renderReceiptItem）
+  const handleExtendClick = (receipt: Receipt) => {
     setExtendingReceipt(receipt)
     setIsExtendDialogOpen(true)
   }
@@ -398,9 +420,10 @@ const RentalHistorySection: React.FC = () => {
     const pickupText = receipt.pickupSlot ? slotLabel({ date: pickupDayOf(receipt), slot: receipt.pickupSlot }) : ''
     if (status === 'pending' && receipt.depositPaidAt) {
       return (
-        <div className="text-right mt-2">
+        <div className="text-right mt-2 max-md:text-left max-md:mt-1">
           {/* 大量設備有預選取件時段；其他單收完押金、設備還沒交付時（2026-11-14 收押金與取件分開）只提示去取件 */}
-          <span className={`text-sm ${receipt.pickupSlot ? 'font-english' : ''}`} style={{ color: 'var(--color-cyan)' }}>
+          {/* 橘字＝同「待取件」chip 的顏色（2026-12-08 Bernard，原本 cyan） */}
+          <span className={`text-sm ${receipt.pickupSlot ? 'font-english' : ''}`} style={{ color: AWAITING_PICKUP_META.color }}>
             {receipt.pickupSlot ? <>{t('Pickup', '取件')} {pickupText}</>
               : receipt.totalDeposit > 0 ? t('Deposit paid — pick up at the SA', '押金已繳，請至系學會取件')
               : t('Pick up at the SA', '請至系學會取件') /* 免押金（系秘、老師名義） */}
@@ -411,21 +434,27 @@ const RentalHistorySection: React.FC = () => {
     if (status === 'pending') {
       // 待繳費：寫實際能繳的最後時間點＝24 工作時期限前最後一班值班結束（2026-12-07 Bernard，原本「距離繳交押金 N hrs」）。
       // 期限常落在半夜或週末（週五凌晨送的單期限是下週一凌晨），倒數會讓學生以為週一還來得及。值班時段還沒載入先不寫，免得閃一下期限本身
-      const deadline = pendingDeadline(receipt.createdAt, closedDates, depositEndOf(receipt))
+      const depositEnd = depositEndOf(receipt)
+      const deadline = pendingDeadline(receipt.createdAt, closedDates, depositEnd)
       if (now >= deadline || !duties) return null // 已過期，狀態會變為 canceled
       const payBy = lastPayTime(receipt.createdAt, deadline, duties, closedDates) ?? deadline
-      const by = <span className="font-english">{dateTimeLabel(payBy)}</span>
+      // 大量設備送單時預約了繳押金時段：還沒過就寫那個時段，錯過了才退回最後期限——同一件事只寫一次
+      // （2026-12-12 Bernard：原本黃字寫最後期限、下面灰字又寫一次預約的時段，兩個「繳押金」日期不同）
+      const booked = depositEnd && now < depositEnd ? slotLabel({ date: receipt.depositDate!, slot: receipt.depositSlot! }) : null
+      const by = <span className="font-english">{booked ?? dateTimeLabel(payBy)}</span>
+      const on = booked ? 'on' : 'by'
+      const before = booked ? '' : '前'
 
       return (
-        <div className="text-right mt-2">
+        <div className="text-right mt-2 max-md:text-left max-md:mt-1">
           <span className={`text-sm ${now >= payBy ? 'text-gray-light' : 'text-yellow'}`}>
             {now >= payBy ? t('Past the deadline — will be canceled automatically', '已過繳交時間，將自動取消')
-              : receipt.asTeacher ? t(<>Bring your proof to the SA by {by}</>, <>請於 {by} 前到系學會核對證明</>)
-              : t(<>Pay the deposit by {by}</>, <>請於 {by} 前繳交押金</>)}
+              : receipt.asTeacher ? t(<>Bring your proof to the SA {on} {by}</>, <>請於 {by} {before}到系學會核對證明</>)
+              : t(<>Pay the deposit {on} {by}</>, <>請於 {by} {before}繳交押金</>)}
           </span>
-          {receipt.depositDate && receipt.depositSlot && (
+          {receipt.pickupSlot && (
             <div className="text-xs text-gray-light mt-1">
-              {t(<>Deposit </>, <>繳押金 </>)}<span className="font-english">{slotLabel({ date: receipt.depositDate, slot: receipt.depositSlot })}</span>{t(<> · Pickup </>, <>・取件 </>)}<span className="font-english">{pickupText}</span>
+              {t('Pickup', '取件')} <span className="font-english">{pickupText}</span>
             </div>
           )}
         </div>
@@ -454,7 +483,7 @@ const RentalHistorySection: React.FC = () => {
       else timeText = `${minutes} min`
 
       return (
-        <div className="text-right mt-2">
+        <div className="text-right mt-2 max-md:text-left max-md:mt-1">
           <span className="font-english text-sm text-cyan">
             {t('Due in', '距離逾期')} {timeText}
           </span>
@@ -483,7 +512,7 @@ const RentalHistorySection: React.FC = () => {
       if (penalty <= 0) return null
 
       return (
-        <div className="text-right mt-2">
+        <div className="text-right mt-2 max-md:text-left max-md:mt-1">
           <span className="font-english text-sm text-error">
             {t('Penalty', '累計罰款')} NT$ {penalty.toLocaleString()}
           </span>
@@ -491,7 +520,7 @@ const RentalHistorySection: React.FC = () => {
       )
     } else if (receipt.penaltyOwed) {
       return (
-        <div className="text-right mt-2">
+        <div className="text-right mt-2 max-md:text-left max-md:mt-1">
           <span className="font-english text-sm text-error">
             {t('Fine due', '待繳罰款')} NT$ {receipt.penaltyOwed.toLocaleString()}
           </span>
@@ -514,9 +543,9 @@ const RentalHistorySection: React.FC = () => {
     const statusInfo = receipt.penaltyOwed
       ? FINE_DUE_META
       : awaitingPickup ? AWAITING_PICKUP_META : getStatusInfo(status)
-    // 可延期＝租借中、未延期過、且未逾「前三天」期限
+    // 可延期＝租借中、未延期過、沒有還在等學會確認的申請（申請也只能乙次，2026-12-15 Bernard）、且未逾「前三天」期限
     const endDate = receipt.rentalDates[receipt.rentalDates.length - 1]
-    const canExtend = status === 'in-progress' && !receipt.hasExtended && isWithinExtendWindow(endDate)
+    const canExtend = status === 'in-progress' && !receipt.hasExtended && !receipt.extendRequest && isWithinExtendWindow(endDate)
     const bookingType = receipt.items.length > 0 ? receipt.items[0].bookingType : 'little'
     const bookingTypeLabel = getBookingTypeLabel(bookingType, receipt.items[0]?.category === 'equipment')
     // 可修改＝設備單（小量／大量）且待繳押金／已繳待取件／租借中（情境 3：改原單，不另開新單）
@@ -536,8 +565,11 @@ const RentalHistorySection: React.FC = () => {
           isOpen ? 'bg-white text-black border-white' : 'border-gray-mid text-white hover:bg-white hover:text-black hover:border-white'
         }`}
       >
-        {/* 摘要列：點擊展開／收合；hover 或展開時整張白底黑字 */}
-        <div onClick={toggle} className="flex justify-between gap-6 p-6 cursor-pointer max-md:flex-col max-md:gap-3 max-md:p-4">
+        {/* 摘要列：點擊展開／收合；hover 或展開時整張白底黑字。
+            上下看起來一樣寬＝31（2026-12-13 Bernard，量過；壓到 24 他嫌比左右擠）：
+            下照舊 24＋日期列（text-md）基線下的 7px＝31；上 22＋單號（text-xl 32px、行高 1.4）字頂上的 9px＝31，
+            右邊操作區補 9px，icon 對齊單號的字；右下的提示墊 3px，中文字底對齊日期數字的底 */}
+        <div onClick={toggle} className="flex justify-between gap-6 p-6 pt-[22px] cursor-pointer max-md:relative max-md:flex-col max-md:gap-3 max-md:p-4">
           {/* 左：單號 → 種類＋狀態 → 日期與押金 */}
           <div>
             <div className="font-english text-xl">{receipt.rentalNumber}</div>
@@ -553,73 +585,41 @@ const RentalHistorySection: React.FC = () => {
                 {t(statusInfo.en, statusInfo.zh)}
               </span>
             </div>
-            <div className="flex flex-wrap items-center gap-x-8 gap-y-1 mt-4 text-md max-md:text-sm font-english">
-              <span>{formatDateRange(receipt.rentalDates)}</span>
-              <span>NT$ {receipt.totalDeposit.toLocaleString()}</span>
+            <div className="flex flex-wrap items-center gap-x-8 gap-y-1 mt-4 text-md max-md:text-sm">
+              <span className="font-english">{formatDateRange(receipt.rentalDates)}</span>
+              {/* 老師名義不收押金：寫出來，外面就看得出是哪種單（2026-12-13 Bernard，原本 NT$ 0） */}
+              {receipt.asTeacher
+                ? <span className="text-sm">{t('No deposit (Teacher)', '免押金（老師名義）')}</span>
+                : <span className="font-english">NT$ {receipt.totalDeposit.toLocaleString()}</span>}
             </div>
           </div>
 
-          {/* 右：下載／延期／修改／取消＋展開 chevron；下方倒數（hover 反白時一律轉黑字）。
-              手機：倒數在上、icon 列在下各佔一列——icon 最多六顆，同一列塞不下倒數文字 */}
-          <div className="flex flex-col items-end justify-between max-md:flex-col-reverse max-md:gap-3">
-            <div className="flex items-center gap-3 max-md:gap-6" onClick={(e) => e.stopPropagation()}>
-              <button
-                type="button"
-                onClick={() => setPrinting(receipt)}
-                disabled={printing !== null}
-                aria-label={t('Download receipt', '下載收據')}
-                title={t('Download receipt', '下載收據')}
-                className={iconBtnCls}
-              >
-                <span className="material-symbols-outlined">download</span>
-              </button>
-              {/* 延期：僅租借中、未延期過、且在期限內可點；其餘狀態顯示但停用 */}
-              <button
-                type="button"
-                onClick={() => handleExtendClick(receipt, status)}
-                disabled={!canExtend}
-                aria-label={t('Extend', '延期')}
-                title={t('Extend', '延期')}
-                className={iconBtnCls}
-              >
-                <span className="material-symbols-outlined">more_time</span>
-              </button>
-              {/* 修改：設備單才顯示（空間單不開放修改） */}
-              {receipt.items[0]?.category === 'equipment' && (
-                <button
-                  type="button"
-                  onClick={() => canModify && setModifying(receipt)}
-                  disabled={!canModify}
-                  aria-label={t('Edit', '修改')}
-                  title={t('Edit', '修改')}
-                  className={iconBtnCls}
-                >
-                  <span className="material-symbols-outlined">edit</span>
-                </button>
-              )}
-              {/* 取消訂單：還沒繳押金才有（已繳的要到學會退押金） */}
-              {status === 'pending' && !receipt.depositPaidAt && (
-                <button
-                  type="button"
-                  onClick={() => setCanceling(receipt)}
-                  aria-label={t('Cancel order', '取消訂單')}
-                  title={t('Cancel order', '取消訂單')}
-                  className={iconBtnCls}
-                >
-                  <span className="material-symbols-outlined">cancel</span>
-                </button>
-              )}
-              {pickupBlocked && (
-                <button
-                  type="button"
-                  onClick={() => setChangingPickup(receipt)}
-                  aria-label={t('Change pickup date', '修改取件日')}
-                  title={t('Change pickup date', '修改取件日')}
-                  className={iconBtnCls}
-                >
-                  <span className="material-symbols-outlined">event_repeat</span>
-                </button>
-              )}
+          {/* 右：⋯ 操作選單＋展開 chevron；下方倒數（hover 反白時一律轉黑字）。
+              操作收進 ⋯（2026-12-13 Bernard，原本一排 icon）：點了往下彈出 icon＋文字的選單（共用 Select 的 more），能用的才列——
+              延期＝租借中、未延期過、今天 ≤ 歸還日前三天（isWithinExtendWindow）；修改＝設備單（空間單不開放）且待繳押金／待取件／租借中；
+              取消＝還沒繳押金（已繳的要到學會退押金），紅字排最後。
+              手機：全部靠左，⋯ 與 chevron 釘在卡片右上角、跟單號同一條中線（2026-12-12 Bernard）；倒數接在日期下面 */}
+          <div className="flex flex-col items-end justify-between pt-[9px] max-md:contents">
+            <div className="flex items-center gap-5 max-md:absolute max-md:top-5 max-md:right-4" onClick={(e) => e.stopPropagation()}>
+              <Select<OrderAction>
+                value=""
+                more
+                aria-label={t('Actions', '操作')}
+                options={[
+                  { value: 'receipt', icon: 'download', label: t('Download receipt', '下載收據'), disabled: printing !== null },
+                  ...(canExtend ? [{ value: 'extend' as const, icon: 'more_time', label: t('Extend', '延期') }] : []),
+                  ...(canModify ? [{ value: 'modify' as const, icon: 'edit', label: t('Edit order', '修改訂單') }] : []),
+                  ...(pickupBlocked ? [{ value: 'pickup' as const, icon: 'event_repeat', label: t('Change pickup date', '修改取件日') }] : []),
+                  ...(status === 'pending' && !receipt.depositPaidAt ? [{ value: 'cancel' as const, icon: 'cancel', label: t('Cancel order', '取消訂單'), danger: true }] : [])
+                ]}
+                onChange={a => {
+                  if (a === 'receipt') setPrinting(receipt)
+                  else if (a === 'extend') handleExtendClick(receipt)
+                  else if (a === 'modify') setModifying(receipt)
+                  else if (a === 'pickup') setChangingPickup(receipt)
+                  else if (a === 'cancel') setCanceling(receipt)
+                }}
+              />
               <button
                 type="button"
                 onClick={toggle}
@@ -630,11 +630,15 @@ const RentalHistorySection: React.FC = () => {
                 <span className={`material-symbols-outlined transition-transform duration-300 ${isOpen ? 'rotate-180' : ''}`}>expand_more</span>
               </button>
             </div>
-            <div className={isOpen ? '[&_*]:!text-black' : 'group-hover:[&_*]:!text-black'}>
+            <div className={`mb-[3px] max-md:mb-0 max-md:empty:hidden ${isOpen ? '[&_*]:!text-black' : 'group-hover:[&_*]:!text-black'}`}>
               {renderCountdown(receipt, status)}
+              {/* 橘字＝同上一行與「待取件」chip，前面 warning icon 標出這是要處理的特殊情況（2026-12-08 Bernard，原本 error 紅、沒 icon） */}
               {pickupBlocked && (
-                <div className="text-right mt-1 text-xs text-error">
-                  {t('Your pickup slot falls on a closure. Change it, or the order will be canceled.', '取件時段遇到公休，請修改取件日，沒改會自動取消')}
+                <div className="flex justify-end items-start gap-1 mt-1 text-xs text-orange max-md:justify-start">
+                  <span className="material-symbols-outlined flex-shrink-0" style={{ fontSize: '16px', marginTop: '1px' }} aria-hidden="true">warning</span>
+                  <span className="text-right max-md:text-left">
+                    {t('Your pickup slot falls on a closure. Change it, or the order will be canceled.', '取件時段遇到公休，請修改取件日，沒改會自動取消')}
+                  </span>
                 </div>
               )}
             </div>
@@ -681,7 +685,7 @@ const RentalHistorySection: React.FC = () => {
   return (
     <div>
       {/* 上面一列：搜尋框＋篩選鈕＋使用說明（2026-12-06 Bernard：搜尋在說明左邊，桌機手機同）；捲動時 sticky 黏在頂部，黑底＋pb 蓋住捲上來的訂單卡。
-          篩選鈕點了往下彈出選單（FilterMenu，2026-12-07 Bernard：同後台的下拉），第一層種類／狀態／月份，點進去勾選；有篩選時標粉點。使用說明點了開彈窗（同其他確認視窗外觀） */}
+          篩選鈕點了往下彈出選單（FilterMenu，2026-12-07 Bernard：同後台的下拉），第一層種類／狀態／月份，點進去勾選；有篩選時標粉點。使用說明點了開彈窗（同 Header 的 ⓘ：左邊分類、右邊內容） */}
       <div className="sticky top-0 z-10 bg-black pb-6">
         <div className="flex items-center justify-end gap-2">
           <SearchBox value={query} onChange={setQuery} placeholder={t('Search orders', '搜尋訂單')} className="w-56 max-md:flex-1 max-md:min-w-0" />
@@ -701,7 +705,7 @@ const RentalHistorySection: React.FC = () => {
           />
           <button
             type="button"
-            onClick={() => setGuideOpen(true)}
+            onClick={() => setGuideTab('deposit')}
             className={`flex items-center gap-2 ml-4 max-md:ml-2 text-sm text-white whitespace-nowrap ${BTN}`}
           >
             <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>menu_book</span>
@@ -709,17 +713,7 @@ const RentalHistorySection: React.FC = () => {
           </button>
         </div>
       </div>
-      <ConfirmDialog
-        isOpen={guideOpen}
-        title="使用說明"
-        titleEn="User Guide"
-        closeOnly
-        onCancel={() => setGuideOpen(false)}
-      >
-        <ol className="list-decimal pl-4 space-y-2 text-xs text-white leading-relaxed">
-          {USER_GUIDE.map(g => <li key={g.zh}>{t(g.en, g.zh)}</li>)}
-        </ol>
-      </ConfirmDialog>
+      <InfoDialog tabs={GUIDE_TABS} tab={guideTab} onTabChange={setGuideTab} onClose={() => setGuideTab(null)} fit />
 
       {/* 所有訂單 */}
       {allReceipts === null ? null : allReceipts.length === 0 ? (
@@ -727,7 +721,7 @@ const RentalHistorySection: React.FC = () => {
       ) : shown.length === 0 ? (
         <p className="text-gray-mid text-md">{t('No matching orders', '沒有符合的訂單')}</p>
       ) : (
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-8">
           {shown.map(r => renderReceiptItem(r))}
         </div>
       )}
@@ -786,6 +780,7 @@ const RentalHistorySection: React.FC = () => {
         <ExtendDialog
           isOpen={isExtendDialogOpen}
           orderNumber={extendingReceipt.rentalNumber}
+          typeLabel={typeOf(extendingReceipt)}
           currentEndDate={extendingReceipt.rentalDates[extendingReceipt.rentalDates.length - 1]}
           onConfirm={handleConfirmExtend}
           onCancel={handleCancelExtend}
@@ -805,6 +800,14 @@ const maskEmail = (e: string): string => {
   return `${local.slice(0, 2)}${'*'.repeat(Math.max(3, local.length - 2))}@${domain}`
 }
 
+// 上次算好的帳號狀態（依學號）：從通知頁回來 ProfilePage 會重新掛載，沒有這份會先畫「好寶寶」、抓完才變成第 N 級＝閃一下（2026-12-12 Bernard）。
+// 訂單頁抓到訂單時也算一份，從訂單切到「我的」直接畫
+let lastStatus: { id?: string; worstOverdueDays: number; owed: number } | null = null
+const accountStatus = (id: string | undefined, orders: OrderRow[], closed: ReadonlySet<string>) => {
+  const days = orders.filter(o => o.status === 'overdue').map(o => overdueBusinessDays(o.end_date, closed))
+  return lastStatus = { id, worstOverdueDays: days.length ? Math.max(...days) : 0, owed: orders.reduce((s, o) => s + penaltyOwed(o), 0) }
+}
+
 // 個人資料區塊。part（手機用，不給＝桌機，全部都畫）：'status'＝只有帳號狀態（「我的」那一頁，置中）、'fields'＝只有資料欄位（個人資料內頁）、
 // 'none'＝都不畫（語言、其他連結的內頁）。用 hidden 藏、一直掛著：進內頁再回來不會重抓訂單、帳號狀態不會閃一下
 const ProfileDataSection: React.FC<{ part?: 'status' | 'fields' | 'none' }> = ({ part }) => {
@@ -816,17 +819,16 @@ const ProfileDataSection: React.FC<{ part?: 'status' | 'fields' | 'none' }> = ({
   const [showEmail, setShowEmail] = useState(false) // Email 預設遮著，旁邊眼睛點了看完整的（同密碼欄的顯示／隱藏）
   const [toastMessage, setToastMessage] = useState<string | null>(null)
   // 當前最嚴重逾期單的營業日天數（第 1-6 級標籤即時計算，不入庫）
-  const [worstOverdueDays, setWorstOverdueDays] = useState(0)
-  const [owed, setOwed] = useState(0) // 待繳罰款合計（押金抵完還差的）
+  const cached = lastStatus?.id === currentUser?.studentId ? lastStatus : null
+  const [worstOverdueDays, setWorstOverdueDays] = useState(cached?.worstOverdueDays ?? 0)
+  const [owed, setOwed] = useState(cached?.owed ?? 0) // 待繳罰款合計（押金抵完還差的）
 
   useEffect(() => {
     Promise.all([fetchMyOrders(), fetchClosedDates()])
       .then(([orders, closed]) => {
-        const days = orders
-          .filter(order => order.status === 'overdue')
-          .map(order => overdueBusinessDays(order.end_date, closed))
-        setWorstOverdueDays(days.length ? Math.max(...days) : 0)
-        setOwed(orders.reduce((sum, order) => sum + penaltyOwed(order), 0))
+        const s = accountStatus(currentUser?.studentId, orders, closed)
+        setWorstOverdueDays(s.worstOverdueDays)
+        setOwed(s.owed)
       })
       .catch(() => {}) // 讀取失敗維持第 1 級顯示，停權仍由 accountLevel 判定
   }, [])
@@ -836,9 +838,13 @@ const ProfileDataSection: React.FC<{ part?: 'status' | 'fields' | 'none' }> = ({
   const suspendedByLevel = useSuspension()
   const isSuspended = suspendedByLevel || worstOverdueDays >= SUSPENSION_OVERDUE_DAYS
   const tier = Math.min(worstOverdueDays + 1, 6) // 第 1 級 = 無逾期
-  // 狀態卡片右邊的大 icon（2026-12-04 Bernard）：停權 dangerous 紅、逾期或待繳罰款 warning 橘、正常 check_circle 綠
+  // 逾期等級的顏色（2026-12-12 Bernard）：第 2–3 級黃、4–6 級橘，紅色只給停權
+  const tierColor = tier >= 4 ? 'var(--color-orange)' : 'var(--color-yellow)'
+  // 狀態卡片右邊的大 icon（2026-12-04 Bernard）：停權 dangerous 紅、逾期 warning＝等級的顏色（2026-12-12 Bernard：同一張卡片一個顏色）、
+  // 待繳罰款 warning 橘、正常 check_circle 綠
   const [statusIcon, statusColor] = isSuspended ? ['dangerous', 'var(--color-error)']
-    : worstOverdueDays > 0 || owed > 0 ? ['warning', 'var(--color-orange)']
+    : worstOverdueDays > 0 ? ['warning', tierColor]
+    : owed > 0 ? ['warning', 'var(--color-orange)']
     : ['check_circle', 'var(--color-green)']
 
   // 對話框確認 → 寫入 Supabase（密碼：重新驗證後更新；手機：RPC 只改本人 phone）
@@ -887,8 +893,8 @@ const ProfileDataSection: React.FC<{ part?: 'status' | 'fields' | 'none' }> = ({
             <div>
               <p className="text-white text-md">
                 {t(
-                  <>Account status <span style={{ color: tier >= 6 ? 'var(--color-error)' : tier >= 4 ? 'var(--color-orange)' : 'var(--color-yellow)', fontWeight: 600 }}>Level <span className="font-english">{tier}</span></span></>,
-                  <>帳號狀態<span style={{ color: tier >= 6 ? 'var(--color-error)' : tier >= 4 ? 'var(--color-orange)' : 'var(--color-yellow)', fontWeight: 600 }}>第 <span className="font-english">{tier}</span> 級</span></>
+                  <>Account status <span style={{ color: tierColor, fontWeight: 600 }}>Level <span className="font-english">{tier}</span></span></>,
+                  <>帳號狀態<span style={{ color: tierColor, fontWeight: 600 }}>第 <span className="font-english">{tier}</span> 級</span></>
                 )}
               </p>
             </div>
@@ -934,10 +940,10 @@ const ProfileDataSection: React.FC<{ part?: 'status' | 'fields' | 'none' }> = ({
         <span className="material-symbols-outlined shrink-0" style={{ fontSize: '48px', color: statusColor }} aria-hidden="true">{statusIcon}</span>
       </div>
 
-      {/* 個人資料欄位；手機每一項之間都是 24px */}
-      <div className={`space-y-10 max-md:space-y-6 ${part && part !== 'fields' ? 'hidden' : ''}`}>
+      {/* 個人資料欄位；lg 以下一欄一個、每一項之間都是 24px（2026-12-18：原本 md 以下才這樣，1024 以下兩欄中間 96px，Email 擠到從中間斷行） */}
+      <div className={`space-y-10 max-lg:space-y-6 ${part && part !== 'fields' ? 'hidden' : ''}`}>
         {/* 第一行：姓名和班級 */}
-        <div className="grid grid-cols-2 gap-24 max-md:grid-cols-1 max-md:gap-6">
+        <div className="grid grid-cols-2 gap-24 max-lg:grid-cols-1 max-lg:gap-6">
           <div>
             <label className="text-gray-light text-xs block mb-2">{t('Name', '姓名')}</label>
             <p className="font-chinese text-white text-sm">{currentUser?.name || '阿志'}</p>
@@ -952,7 +958,7 @@ const ProfileDataSection: React.FC<{ part?: 'status' | 'fields' | 'none' }> = ({
         </div>
 
         {/* 第二行：帳號和密碼 */}
-        <div className="grid grid-cols-2 gap-24 max-md:grid-cols-1 max-md:gap-6">
+        <div className="grid grid-cols-2 gap-24 max-lg:grid-cols-1 max-lg:gap-6">
           <div>
             <label className="text-gray-light text-xs block mb-2">{t('Student ID', '學號')}</label>
             <p className="font-english text-white text-sm">{currentUser?.studentId || 'A111144001'}</p>
@@ -983,7 +989,7 @@ const ProfileDataSection: React.FC<{ part?: 'status' | 'fields' | 'none' }> = ({
         </div>
 
         {/* 第三行：手機號碼和Email */}
-        <div className="grid grid-cols-2 gap-24 max-md:grid-cols-1 max-md:gap-6">
+        <div className="grid grid-cols-2 gap-24 max-lg:grid-cols-1 max-lg:gap-6">
           <div>
             <label className="text-gray-light text-xs block mb-2">{t('Phone', '手機號碼')}</label>
             <div className="flex items-center gap-3">

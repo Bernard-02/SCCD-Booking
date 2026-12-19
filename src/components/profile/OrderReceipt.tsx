@@ -24,11 +24,11 @@ const OrderReceipt = React.forwardRef<HTMLDivElement, { receipt: Receipt }>(({ r
   const paren = (s: string) => t(` (${s})`, `（${s}）`)
   const sep = t(', ', '、')
 
-  // 設備＝小量／大量；空間單 'little'＝個人、'mass-group'＝團體
+  // 類別＋類型併成一個，同訂單卡（設備・小量／設備・大量／空間・個人／空間・團體；2026-12-08 Bernard）：一張單只有一種類別，下面的表格就不再分「設備」「空間」
   const type = receipt.items[0]?.bookingType
   const typeLabel = receipt.items[0]?.category === 'equipment'
-    ? (type === 'mass-personal' || type === 'mass-group' ? t('Mass', '大量') : t('Light', '小量'))
-    : (type === 'mass-group' ? t('Group', '團體') : t('Personal', '個人'))
+    ? (type === 'mass-personal' || type === 'mass-group' ? t('Equipment · Mass', '設備・大量') : t('Equipment · Light', '設備・小量'))
+    : (type === 'mass-group' ? t('Space · Group', '空間・團體') : t('Space · Personal', '空間・個人'))
 
   const label = 'text-xs text-black mb-1 font-bold'
   const th = 'text-left pt-2 pb-4 font-bold'
@@ -52,8 +52,8 @@ const OrderReceipt = React.forwardRef<HTMLDivElement, { receipt: Receipt }>(({ r
         </div>
       </div>
 
-      {/* B. Info：送出時間、使用日期、使用者 */}
-      <div className="grid grid-cols-3 gap-4 mb-6">
+      {/* B. Info：送出時間、使用日期、使用者／訂單種類、使用原因——同一個三欄格，使用原因對齊使用日期的左邊（2026-12-08 Bernard） */}
+      <div className="grid grid-cols-3 gap-x-4 gap-y-6 mb-8">
         <div>
           <p className={label}>{t('Order Time', '送出時間')}</p>
           <p className="font-english text-sm font-bold">{formatOrderTime(receipt.createdAt)}</p>
@@ -74,10 +74,6 @@ const OrderReceipt = React.forwardRef<HTMLDivElement, { receipt: Receipt }>(({ r
             <p className="font-chinese text-sm font-bold">{receipt.borrowerName}</p>
           </div>
         </div>
-      </div>
-
-      {/* 訂單種類、使用原因 */}
-      <div className="grid grid-cols-2 gap-4 mb-8">
         <div>
           <p className={label}>{t('Order Type', '訂單種類')}</p>
           <p className="text-sm font-bold">
@@ -85,7 +81,7 @@ const OrderReceipt = React.forwardRef<HTMLDivElement, { receipt: Receipt }>(({ r
             {receipt.asTeacher && paren(`${t('Teacher', '老師名義')}${t(': ', '：')}${receipt.teacher ?? ''}`)}
           </p>
         </div>
-        <div>
+        <div className="col-span-2">
           <p className={label}>{t('Reason', '使用原因')}</p>
           <p className="font-chinese text-sm font-bold text-black">{receipt.reason || '—'}</p>
         </div>
@@ -102,9 +98,6 @@ const OrderReceipt = React.forwardRef<HTMLDivElement, { receipt: Receipt }>(({ r
             </tr>
           </thead>
           <tbody>
-            {spaceItems.length > 0 && (
-              <tr><td colSpan={3} className="py-2 font-bold pt-4 text-sm">{t('Space', '空間')}</td></tr>
-            )}
             {spaceItems.map((item, idx) => (
               <tr key={`space-${idx}`}>
                 <td className="border-b border-gray-mid"><div className={cell}>{itemName(item.id, item.name)}</div></td>
@@ -112,9 +105,6 @@ const OrderReceipt = React.forwardRef<HTMLDivElement, { receipt: Receipt }>(({ r
                 <td className="border-b border-gray-mid"><div className={num}>NT$ {item.deposit.toLocaleString()}</div></td>
               </tr>
             ))}
-            {equipmentItems.length > 0 && (
-              <tr><td colSpan={3} className="py-2 font-bold pt-4 text-sm">{t('Equipment', '設備')}</td></tr>
-            )}
             {/* 湊成的組合一列（押金以組計），其餘單件照列 */}
             {equipmentSets.sets.map(({ bundle, count }) => (
               <tr key={bundle.id}>

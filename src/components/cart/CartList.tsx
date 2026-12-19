@@ -14,7 +14,7 @@ import { useItemImages, useItemName } from '../../services/equipmentService'
 import BookingDetailsDialog, { type BookingDetailsData } from '../common/BookingDetailsDialog'
 import DateEditDialog from './DateEditDialog'
 import { useDateGroups, type DateGroup } from './useDateGroups'
-import { formatDate, getBlockArea, getBlockImage, sortBlockIds, readCart, writeCart } from './cartHelpers'
+import { AREA_INLINE, formatDate, getBlockArea, getBlockImage, sortBlockIds, readCart, writeCart } from './cartHelpers'
 import { useSpaceBlocks } from '../../services/spaceService'
 import { useAreaName } from '../../services/contentService'
 import { useT } from '../../stores/langStore'
@@ -27,7 +27,8 @@ import { useIsMobile } from '../../hooks/useIsMobile'
 interface CartListProps {
   cart: CartItem[]
   onQuantityChange: (itemId: string, newQuantity: number) => void
-  onRemoveItem: (itemId: string, startDate?: string, endDate?: string) => void
+  /** noUndo＝刪掉的是已無庫存的設備：加回來也送不出去，不給復原（2026-12-18 Bernard） */
+  onRemoveItem: (itemId: string, startDate?: string, endDate?: string, noUndo?: boolean) => void
   bookingDetails: Record<string, BookingDetailsData>
   onBookingDetailsChange: (groupKey: string, data: BookingDetailsData) => void
   expiredDateKeys?: string[]
@@ -37,8 +38,10 @@ interface CartListProps {
   selectMode?: boolean
   /** 該品項時段已被他人訂單佔用的量（含 On Hold，useCartReserved） */
   getReserved?: (item: CartItem) => number
-  /** 空間（格子／教室）這個時段已被別人的訂單借走（spaceService.useCartTakenSpaces） */
-  isTaken?: (item: CartItem) => boolean
+  /** 系統自動改過數量的設備（別人先借走一部分）：品項 key（id_起租日_歸還日）→ 那一列的說明。只在清單頁，離開就不見（RentalListPage） */
+  adjustNotes?: Record<string, string>
+  /** 系統自動從清單拿掉的空間（被別人先借走）：照樣畫在原本那張單裡、停用＋說明，離開清單就不見 */
+  removedSpaces?: CartItem[]
 }
 
 
@@ -53,13 +56,14 @@ const ItemRow: React.FC<{
   fading: boolean   // 刪除中
   onRemove: () => void
   removeLabel: string
+  locked?: boolean  // 過期的空間單：✕ 停用（整張單的鎖見下面清單外層的 inert）
   children: React.ReactNode
-}> = ({ className, swipe, fading, onRemove, removeLabel, children }) => (
+}> = ({ className, swipe, fading, onRemove, removeLabel, locked = false, children }) => (
   // 最後一列不畫底線（2026-12-07 Bernard）：一張單的品項列都是同一層的兄弟，last: 就是這張單的最後一列
   <div className={`border-b border-gray-mid last:border-b-0 transition-opacity duration-300 ${fading ? 'opacity-0' : 'opacity-100'} ${swipe ? 'flex overflow-x-auto overflow-y-hidden overscroll-x-contain snap-x snap-mandatory' : ''}`}>
     <div className={`grid gap-6 max-md:gap-x-3 max-md:gap-y-1 py-3 items-center ${swipe ? 'w-full shrink-0 snap-start' : ''} ${className}`}>
       {children}
-      <button onClick={onRemove} title={removeLabel} aria-label={removeLabel} className={`font-english text-sm text-white max-md:hidden ${TAP} ${BTN}`}>
+      <button onClick={onRemove} disabled={locked} title={removeLabel} aria-label={removeLabel} className={`font-english text-sm text-white max-md:hidden ${TAP} ${BTN}`}>
         ✕
       </button>
     </div>
@@ -75,15 +79,16 @@ const ItemRow: React.FC<{
   </div>
 )
 
-// 空間列：被別人先借走的標示（同設備的「缺貨」）
-const TakenNote: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <div className="flex items-center gap-1 mt-1">
-    <span className="material-symbols-outlined text-xs text-pink">error</span>
-    <span className="text-xs text-pink">{children}</span>
+// 品項列下面的說明：被借走、數量被系統改過、借光了（2026-12-18 Bernard：寫在那一列上，不用 toast）。
+// 橘字＋三角形 warning（2026-12-15 Bernard，同右欄送出條件那一條）；icon 大小寫 inline：Material 字型的 class 自帶 24px、蓋過 text-xs
+const RowNote: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <div className="flex items-center gap-1">
+    <span className="material-symbols-outlined text-orange shrink-0" style={{ fontSize: '16px' }} aria-hidden="true">warning</span>
+    <span className="text-xs text-orange">{children}</span>
   </div>
 )
 
-const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveItem, bookingDetails, onBookingDetailsChange, expiredDateKeys = [], selectedGroups: externalSelectedGroups, onSelectedGroupsChange, selectMode = false, getReserved = () => 0, isTaken = () => false }) => {
+const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveItem, bookingDetails, onBookingDetailsChange, expiredDateKeys = [], selectedGroups: externalSelectedGroups, onSelectedGroupsChange, selectMode = false, getReserved = () => 0, adjustNotes = {}, removedSpaces = [] }) => {
   const t = useT()
   const spaceBlocks = useSpaceBlocks()
   const itemName = useItemName()
@@ -101,6 +106,13 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
   const [expandedEquipment, setExpandedEquipment] = useState<Set<string>>(new Set())
   const [expandedSpace, setExpandedSpace] = useState<Set<string>>(new Set())
   const [initialized, setInitialized] = useState(false)
+  // 編號區一區借很多格時，名稱旁的 chevron 點開的那幾區（key＝起_訖_區域），預設收著
+  const [openAreas, setOpenAreas] = useState<Set<string>>(new Set())
+  const toggleArea = (key: string) => setOpenAreas(s => {
+    const next = new Set(s)
+    if (!next.delete(key)) next.add(key)
+    return next
+  })
   // 追蹤正在刪除的項目
   const [removingItems, setRemovingItems] = useState<Set<string>>(new Set())
   // 追蹤選中的訂單組 - 如果外部傳入則使用外部狀態，否則使用內部狀態
@@ -185,8 +197,8 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
       })
     }, 300)
   }
-  const handleRemoveItem = (itemId: string, startDate: string, endDate: string) =>
-    fadeThen(`${itemId}_${startDate}_${endDate}`, () => onRemoveItem(itemId, startDate, endDate))
+  const handleRemoveItem = (itemId: string, startDate: string, endDate: string, noUndo = false) =>
+    fadeThen(`${itemId}_${startDate}_${endDate}`, () => onRemoveItem(itemId, startDate, endDate, noUndo))
 
   // 處理圖片點擊 - 顯示大圖
   const handleImageClick = (e: React.MouseEvent, imageSrc: string) => {
@@ -252,15 +264,13 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
     getOriginalQuantity(item.id) - getReserved(item) - (getCartQuantity(item.id) - item.quantity)
 
   // 清單裡組合自己一列（2026-12-03 Bernard）：購物車存的還是零件，這一列的 − ＋ ✕ 是一次動這個組合的所有零件。
-  // delta＝加幾組（負的＝減；✕＝減掉全部組數）；split＝缺貨時拆開：缺貨的零件減到可借數量（組合拆散、照單件計）
-  const changeSet = (group: DateGroup, bundle: Bundle, delta: number | 'split') => {
+  // delta＝加幾組（負的＝減；✕＝減掉全部組數）。零件不夠時清單頁自己減（RentalListPage），原本的「拆開」鈕拿掉了
+  const changeSet = (group: DateGroup, bundle: Bundle, delta: number) => {
     const next = readCart()
       .map((i: CartItem) => {
         if (i.category !== 'equipment' || i.startDate !== group.startDate || i.endDate !== group.endDate) return i
         const part = bundle.items.find(c => c.equipmentId === i.id)
-        if (!part) return i
-        if (delta !== 'split') return { ...i, quantity: i.quantity + delta * part.quantity }
-        return i.quantity > maxQtyOf(i) ? { ...i, quantity: Math.max(0, maxQtyOf(i)) } : i
+        return part ? { ...i, quantity: i.quantity + delta * part.quantity } : i
       })
       .filter((i: CartItem) => i.quantity > 0)
     writeCart(next)
@@ -272,10 +282,40 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
     (group.items[0]?.bookingType || 'little') === 'little' &&
     calcBundles(items, bundles).units >= limit
 
+  // 系統拿掉的空間（被別人先借走，RentalListPage 的 removedSpaces）：照樣畫一列，停用＋說明，離開清單就不見（2026-12-18 Bernard：寫在那一列上，不用 toast）
+  const takenMsg = t('Booked by someone else — removed from your list', '已被別人借走，已從清單移除')
+  const ghostRow = (key: string, image: string, name: React.ReactNode) => (
+    <div key={key} className="border-b border-gray-mid last:border-b-0">
+      <div className="grid gap-6 max-md:gap-x-3 max-md:gap-y-1 py-3 items-center grid-cols-[80px_1fr_120px_40px] max-md:grid-cols-[64px_1fr_auto]">
+        <div className="w-[80px] h-[80px] max-md:w-16 max-md:h-16 overflow-hidden rounded-lg opacity-50">
+          <img src={image} alt="" className="w-full h-full object-cover" />
+        </div>
+        <div className="flex flex-col gap-1">
+          <div className="text-sm text-white opacity-50">{name}</div>
+          <RowNote>{takenMsg}</RowNote>
+        </div>
+      </div>
+    </div>
+  )
+  // keptAreas＝清單裡這張單還有格子的區：那些區被拿掉的格子寫在那一區的那一列上，這裡不另外畫
+  const ghostRows = (gone: CartItem[], keptAreas: ReadonlySet<string>) => {
+    const byArea: Record<string, CartItem[]> = {}
+    gone.filter(r => r.category === 'space-block' && !keptAreas.has(getBlockArea(r.id))).forEach(r => { (byArea[getBlockArea(r.id)] ??= []).push(r) })
+    return [
+      ...Object.entries(byArea).map(([area, bs]) => ghostRow(`gone-${area}`, images[bs[0].id] || getBlockImage(bs[0].id),
+        <>{areaLabel(area)}{t(' (', '（')}<span className="font-english">{sortBlockIds(bs.map(b => b.id)).join(t(', ', '、'))}</span>{t(')', '）')}</>)),
+      ...gone.filter(r => r.category === 'classroom').map(r => ghostRow(`gone-${r.id}`, images[r.id] || r.image, itemName(r.id, r.name)))
+    ]
+  }
+  // 整張空間單都被拿掉了（清單裡已經沒有這個時段）：單獨列在最後，只有日期、標籤和那幾列
+  const spacePeriods = new Set(dateGroups.filter(g => g.category === 'space').map(g => `${g.startDate}_${g.endDate}`))
+  const goneGroups: Record<string, CartItem[]> = {}
+  removedSpaces.forEach(r => { const k = `${r.startDate}_${r.endDate}`; if (!spacePeriods.has(k)) (goneGroups[k] ??= []).push(r) })
+
   return (
     // 空的時候撐滿外層捲動區，提示放在剩下那塊的正中間
-    <div className={`w-full ${cart.length === 0 ? 'h-full' : ''}`}>
-      {cart.length === 0 && (
+    <div className={`w-full ${cart.length === 0 && removedSpaces.length === 0 ? 'h-full' : ''}`}>
+      {cart.length === 0 && removedSpaces.length === 0 && (
         <div className="h-full flex flex-col items-center justify-center pointer-events-none">
           <p className="text-sm text-white">
             {t('This list is empty.', '此清單是空的。')}
@@ -485,11 +525,13 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
             </div>
 
             {/* 項目列表 - 展開時往下滑開。日期已過期：整個清單鎖住、變淡（2026-11-20 Bernard：過期的單只能改日期或整張刪掉，
-                不能再動裡面的東西）——inert 擋點擊與鍵盤，pointer-events-none 給不認得 inert 的舊瀏覽器 */}
+                不能再動裡面的東西）——inert 擋點擊與鍵盤，pointer-events-none 給不認得 inert 的舊瀏覽器。
+                空間的單例外（2026-12-18 Bernard）：編號區「中庭（48 格）」的 chevron 過期了也要能點開看借了哪幾格，
+                所以不整塊 inert，改成每一列自己鎖（ItemRow 的 locked＝✕ 停用、點圖不放大；左滑本來就關掉） */}
             <Collapse open={isExpanded}>
               <div
-                ref={el => { if (el) el.inert = isExpired }}
-                className={isExpired ? 'opacity-20 pointer-events-none' : ''}
+                ref={el => { if (el) el.inert = isExpired && group.category !== 'space' }}
+                className={isExpired ? `opacity-20 ${group.category !== 'space' ? 'pointer-events-none' : ''}` : ''}
               >
                 {group.category === 'space' ? (
                   // Space 項目渲染
@@ -512,6 +554,8 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
 
                     // 渲染分組後的項目
                     const renderedItems: JSX.Element[] = []
+                    // 這張單被系統拿掉的（被別人先借走）
+                    const gone = removedSpaces.filter(r => r.startDate === group.startDate && r.endDate === group.endDate)
 
                     // 先渲染分組的 space-block
                     Object.entries(blocksByArea).forEach(([area, blocks]) => {
@@ -525,11 +569,15 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
                       // 整區都借（這區開放的格子全在清單裡）＝寫「全部」，不一格一格列（2026-12-06 Bernard，同訂單明細 OrderDetail）
                       const areaIds = Object.keys(spaceBlocks).filter(id => getBlockArea(id) === area)
                       const whole = areaIds.length > 0 && areaIds.every(id => blockIds.includes(id))
+                      // 格子多（超過 AREA_INLINE 格）時名稱寫「中庭（48 格）」＋chevron，點了在名稱下面展開是哪幾格（2026-12-18 Bernard：
+                      // 一整串太長，但要讓人確認借了哪些，不能只寫 …；同修改訂單的組合列）。格子少照舊直接列在括號裡
+                      const fold = !whole && blockIds.length > AREA_INLINE
+                      const foldKey = `${group.startDate}_${group.endDate}_${area}`
+                      const foldOpen = openAreas.has(foldKey)
 
                       // 檢查是否有任何區塊正在被刪除
                       const isRemoving = blocks.some(b => removingItems.has(`${b.id}_${group.startDate}_${group.endDate}`))
-                      // 別人先送出、已被借走的格子（過期時段先改日期，不判）
-                      const takenIds = isExpired ? [] : sortBlockIds(blocks.filter(isTaken).map(b => b.id))
+                      const goneHere = sortBlockIds(gone.filter(r => r.category === 'space-block' && getBlockArea(r.id) === area).map(r => r.id))
 
                       renderedItems.push(
                         <ItemRow
@@ -540,34 +588,47 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
                           // 一次刪除該區域所有區塊
                           onRemove={() => blocks.forEach(block => handleRemoveItem(block.id, group.startDate, group.endDate))}
                           removeLabel={t(`Remove all ${areaName} blocks`, `移除 ${areaName} 所有區塊`)}
+                          locked={isExpired}
                         >
-                          {/* 縮圖 */}
+                          {/* 縮圖（過期的單不放大，見清單外層的鎖） */}
                           <div
-                            className="w-[80px] h-[80px] max-md:w-16 max-md:h-16 max-md:row-span-2 flex-shrink-0 overflow-hidden cursor-pointer rounded-lg"
-                            onClick={(e) => handleImageClick(e, displayImage)}
+                            className={`w-[80px] h-[80px] max-md:w-16 max-md:h-16 max-md:row-span-2 flex-shrink-0 overflow-hidden rounded-lg ${isExpired ? '' : 'cursor-pointer'}`}
+                            onClick={(e) => { if (!isExpired) handleImageClick(e, displayImage) }}
                           >
                             <img
                               src={displayImage}
                               alt={areaName}
-                              className="w-full h-full object-cover transition-transform duration-300 hover:scale-110"
+                              className={`w-full h-full object-cover transition-transform duration-300 ${isExpired ? '' : 'hover:scale-110'}`}
                             />
                           </div>
 
                           {/* 名稱（區域 + 所有編號） */}
-                          <div>
-                            <div className="text-sm text-white">
-                              {areaName}{t(' (', '（')}{whole ? t('All', '全部') : <span className="font-english">{blockIds.join(t(', ', '、'))}</span>}{t(')', '）')}
-                            </div>
-                            {takenIds.length > 0 && (
-                              <TakenNote>
-                                <span className="font-english">{takenIds.join('、')}</span> {t('already booked', '已被借走')}
+                          {/* 這一區被別人先借走的格子：系統已經拿掉，在這一列寫是哪幾格（RentalListPage，2026-12-18 Bernard） */}
+                          <div className="flex flex-col gap-1">
+                            {fold ? (
+                              <div className="text-sm text-white">
                                 <button
-                                  onClick={() => takenIds.forEach(id => handleRemoveItem(id, group.startDate, group.endDate))}
-                                  className={`ml-2 underline underline-offset-2 ${BTN}`}
+                                  type="button"
+                                  onClick={() => toggleArea(foldKey)}
+                                  aria-expanded={foldOpen}
+                                  className={`flex items-center gap-1 text-left ${BTN}`}
                                 >
-                                  {t('Remove', '移除')}
+                                  {areaName}{t(' (', '（')}<span className="font-english">{blockIds.length}</span>{t(' blocks)', ' 格）')}
+                                  <span className={`material-symbols-outlined transition-transform duration-300 ${foldOpen ? 'rotate-180' : ''}`} style={{ fontSize: '20px' }} aria-hidden="true">expand_more</span>
                                 </button>
-                              </TakenNote>
+                                <Collapse open={foldOpen}>
+                                  <p className="pt-1 text-xs text-gray-light font-english">{blockIds.join(t(', ', '、'))}</p>
+                                </Collapse>
+                              </div>
+                            ) : (
+                              <div className="text-sm text-white">
+                                {areaName}{t(' (', '（')}{whole ? t('All', '全部') : <span className="font-english">{blockIds.join(t(', ', '、'))}</span>}{t(')', '）')}
+                              </div>
+                            )}
+                            {goneHere.length > 0 && (
+                              <RowNote>
+                                <span className="font-english">{goneHere.join(t(', ', '、'))}</span> {t('booked by someone else — removed from your list', '已被別人借走，已從清單移除')}
+                              </RowNote>
                             )}
                           </div>
 
@@ -591,23 +652,23 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
                           fading={isRemoving}
                           onRemove={() => handleRemoveItem(item.id, group.startDate, group.endDate)}
                           removeLabel={t('Remove', '移除')}
+                          locked={isExpired}
                         >
-                          {/* 縮圖 */}
+                          {/* 縮圖（過期的單不放大） */}
                           <div
-                            className="w-[80px] h-[80px] max-md:w-16 max-md:h-16 max-md:row-span-2 flex-shrink-0 overflow-hidden cursor-pointer rounded-lg"
-                            onClick={(e) => handleImageClick(e, images[item.id] || item.image)}
+                            className={`w-[80px] h-[80px] max-md:w-16 max-md:h-16 max-md:row-span-2 flex-shrink-0 overflow-hidden rounded-lg ${isExpired ? '' : 'cursor-pointer'}`}
+                            onClick={(e) => { if (!isExpired) handleImageClick(e, images[item.id] || item.image) }}
                           >
                             <img
                               src={images[item.id] || item.image}
                               alt={item.name}
-                              className="w-full h-full object-cover transition-transform duration-300 hover:scale-110"
+                              className={`w-full h-full object-cover transition-transform duration-300 ${isExpired ? '' : 'hover:scale-110'}`}
                             />
                           </div>
 
                           {/* 名稱 */}
                           <div className="text-sm text-white">
                             {itemName(item.id, item.name)}
-                            {!isExpired && isTaken(item) && <TakenNote>{t('Already booked — please remove', '已被借走，請移除')}</TakenNote>}
                           </div>
 
                           {/* 押金 */}
@@ -618,6 +679,7 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
                       )
                     })
 
+                    renderedItems.push(...ghostRows(gone, new Set(Object.keys(blocksByArea))))
                     return renderedItems
                   })()
                 ) : (
@@ -630,27 +692,29 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
                       const item = group.items.find(i => i.id === c.equipmentId)
                       return item ? [{ per: c.quantity, item }] : []
                     })
-                    // 零件缺貨（別人先送出）：標出來，可以拆開（缺貨的零件減到可借數量，照單件計）或 ✕ 整組不借
+                    // 零件被借光（別人先送出、一個都不剩）：這一列停用，學生自己 ✕ 整組（還剩一些的，清單頁已經自己減了）
                     const short = isExpired ? [] : parts.filter(p => p.item.quantity > maxQtyOf(p.item)).map(p => p.item)
+                    const dim = short.length > 0 ? 'opacity-50' : ''
+                    const partNotes = parts.map(p => adjustNotes[`${p.item.id}_${group.startDate}_${group.endDate}`]).filter(Boolean)
                     // 多一組：每個零件都還借得到，且小量 9 件沒超過（一組算 1 件）
                     const plusSet = group.items.map(i => {
                       const c = b.items.find(c => c.equipmentId === i.id)
                       return c ? { ...i, quantity: i.quantity + c.quantity } : i
                     })
-                    const canIncrement = isExpired || (parts.every(p => p.item.quantity + p.per <= maxQtyOf(p.item)) && !isLittleBookingLimitReached(group, plusSet, 10))
-                    const canDecrement = isExpired || s.count > 1
+                    const canIncrement = isExpired || (!dim && parts.every(p => p.item.quantity + p.per <= maxQtyOf(p.item)) && !isLittleBookingLimitReached(group, plusSet, 10))
+                    const canDecrement = isExpired || (!dim && s.count > 1)
                     const image = b.image || images[parts[0]?.item.id] || parts[0]?.item.image
                     return (
                       <ItemRow
                         key={key}
-                        className={`grid-cols-[80px_1fr_140px_120px_40px] max-md:grid-cols-[64px_1fr_auto] ${short.length > 0 ? 'opacity-50' : ''}`}
+                        className="grid-cols-[80px_1fr_140px_120px_40px] max-md:grid-cols-[64px_1fr_auto]"
                         swipe={swipe}
                         fading={removingItems.has(key)}
                         onRemove={() => fadeThen(key, () => changeSet(group, b, -s.count))}
                         removeLabel={t('Remove set', '移除整組')}
                       >
                         <div
-                          className="w-[80px] h-[80px] max-md:w-16 max-md:h-16 max-md:row-span-2 flex-shrink-0 overflow-hidden cursor-pointer rounded-lg"
+                          className={`w-[80px] h-[80px] max-md:w-16 max-md:h-16 max-md:row-span-2 flex-shrink-0 overflow-hidden cursor-pointer rounded-lg ${dim}`}
                           onClick={(e) => handleImageClick(e, image)}
                         >
                           <img src={image} alt={b.name} className="w-full h-full object-cover transition-transform duration-300 hover:scale-110" />
@@ -658,39 +722,30 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
 
                         {/* 名稱＋組合標籤（同設備頁的組合那一列）；下面一行是一組裡有什麼（分時段的雷切機帶借的日子） */}
                         <div className="flex flex-col gap-1">
-                          <div className="flex items-center gap-2 text-sm text-white">
+                          <div className={`flex items-center gap-2 text-sm text-white ${dim}`}>
                             {itemName(b.id, b.name)}
                             <span className={`${CHIP} bg-white text-black`}>{t('Set', '組合')}</span>
                           </div>
-                          <div className="text-xs text-gray-light">
+                          <div className={`text-xs text-gray-light ${dim}`}>
                             {parts.map(p => `${itemName(p.item.id, p.item.name)} ×${p.per}${p.item.days ? ` ${daysLabel(p.item.days, t(', ', '、'))}` : ''}`).join(t(', ', '、'))}
                           </div>
+                          {partNotes.map(n => <RowNote key={n}>{n}</RowNote>)}
                           {short.length > 0 && (
-                            <div className="flex items-center gap-1">
-                              <span className="material-symbols-outlined text-xs text-pink">error</span>
-                              <span className="text-xs text-pink">
-                                {short.map(i => itemName(i.id, i.name)).join('、')} {t('out of stock', '庫存不足')}
-                                <button
-                                  onClick={() => changeSet(group, b, 'split')}
-                                  title={t('Reduce the short parts to what is available; the rest is charged per item', '缺貨的零件減到可借數量，其餘照單件計')}
-                                  className={`ml-2 underline underline-offset-2 ${BTN}`}
-                                >
-                                  {t('Split', '拆開')}
-                                </button>
-                              </span>
-                            </div>
+                            <RowNote>
+                              {short.map(i => itemName(i.id, i.name)).join(t(', ', '、'))} {t('out of stock — please remove', '已無庫存，請移除')}
+                            </RowNote>
                           )}
                         </div>
 
                         {/* 組數 */}
-                        <div className="flex items-center justify-center gap-4 max-md:gap-0 max-md:col-start-3 max-md:row-start-1">
+                        <div className={`flex items-center justify-center gap-4 max-md:gap-0 max-md:col-start-3 max-md:row-start-1 ${dim}`}>
                           <button onClick={() => changeSet(group, b, -1)} disabled={!canDecrement} aria-label={t('Fewer', '減少')} className={`font-english text-sm text-white ${STEP_BOX} ${BTN}`}>-</button>
                           <span className="font-english text-sm text-white w-8 text-center">{s.count}</span>
                           <button onClick={() => changeSet(group, b, 1)} disabled={!canIncrement} aria-label={t('More', '增加')} className={`font-english text-sm text-white ${STEP_BOX} ${BTN}`}>+</button>
                         </div>
 
                         {/* 押金（以組計）；手機在名稱下面 */}
-                        <div className="font-english text-sm text-white text-center max-md:col-start-2 max-md:row-start-2 max-md:text-left">
+                        <div className={`font-english text-sm text-white text-center max-md:col-start-2 max-md:row-start-2 max-md:text-left ${dim}`}>
                           NT$ {(b.deposit * s.count).toLocaleString()}
                         </div>
                       </ItemRow>
@@ -713,27 +768,28 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
                     // 檢查小量設備 9 件限制（本組已達 9 件即禁止增加）
                     // （補齊組合的最後一個零件會讓件數變少，所以看 +1 之後是否超過 9）
                     const plusOne = group.items.map(i => (i.id === item.id ? { ...i, quantity: i.quantity + 1 } : i))
-                    const canIncrement = isExpired || (item.quantity < maxQtyForThisItem && !isLittleBookingLimitReached(group, plusOne, 10))
-                    const canDecrement = isExpired || qty > 1
-
-                    // 判斷是否完全缺貨（當前數量超過最大可用數量）
+                    // 借光了（別人先送出、一個都不剩；還剩一些的清單頁已經把數量改成剩下的）：這一列停用、− ＋ 不能按，學生自己 ✕ 移除（2026-12-18 Bernard）
                     const isOutOfStock = !isExpired && item.quantity > maxQtyForThisItem
+                    const dim = isOutOfStock ? 'opacity-50' : ''
+                    const note = adjustNotes[`${item.id}_${group.startDate}_${group.endDate}`]
+                    const canIncrement = isExpired || (!isOutOfStock && item.quantity < maxQtyForThisItem && !isLittleBookingLimitReached(group, plusOne, 10))
+                    const canDecrement = isExpired || (!isOutOfStock && qty > 1)
 
                     return (
                       <ItemRow
                         key={item.id}
-                        className={`grid-cols-[80px_1fr_140px_120px_40px] max-md:grid-cols-[64px_1fr_auto] ${isOutOfStock ? 'opacity-50' : ''}`}
+                        className="grid-cols-[80px_1fr_140px_120px_40px] max-md:grid-cols-[64px_1fr_auto]"
                         swipe={swipe}
                         fading={isRemoving}
                         // 有一部分在組合裡：✕ 只拿掉單件這幾個，組合那一列不動
                         onRemove={() => inSets > 0
                           ? fadeThen(`${item.id}_${group.startDate}_${group.endDate}`, () => onQuantityChange(item.id, inSets))
-                          : handleRemoveItem(item.id, group.startDate, group.endDate)}
+                          : handleRemoveItem(item.id, group.startDate, group.endDate, isOutOfStock)}
                         removeLabel={t('Remove', '移除')}
                       >
                         {/* 縮圖 */}
                         <div
-                          className="w-[80px] h-[80px] max-md:w-16 max-md:h-16 max-md:row-span-2 flex-shrink-0 overflow-hidden cursor-pointer rounded-lg"
+                          className={`w-[80px] h-[80px] max-md:w-16 max-md:h-16 max-md:row-span-2 flex-shrink-0 overflow-hidden cursor-pointer rounded-lg ${dim}`}
                           onClick={(e) => handleImageClick(e, images[item.id] || item.image)}
                         >
                           <img
@@ -743,36 +799,27 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
                           />
                         </div>
 
-                        {/* 名稱和庫存狀態 */}
+                        {/* 名稱和庫存狀態（停用時只有名稱變淡，下面的說明照常橘字） */}
                         <div className="flex flex-col gap-1">
-                          <div className="text-sm text-white">
+                          <div className={`text-sm text-white ${dim}`}>
                             {itemName(item.id, item.name)}
                           </div>
                           {/* 分時段的設備（雷切機）：借的是哪幾天 */}
                           {item.days && (
-                            <div className="font-english text-xs text-gray-light">{daysLabel(item.days, t(', ', '、'))}</div>
+                            <div className={`font-english text-xs text-gray-light ${dim}`}>{daysLabel(item.days, t(', ', '、'))}</div>
                           )}
-                          {/* 只在完全缺貨（灰色狀態）時顯示錯誤訊息 */}
+                          {note && <RowNote>{note}</RowNote>}
                           {isOutOfStock && (
-                            <div className="flex items-center gap-1">
-                              <span className="material-symbols-outlined text-xs text-pink">
-                                error
-                              </span>
-                              {item.days ? (
-                                <span className="text-xs text-pink">
-                                  {t('Slot has passed, is taken or is outside your dates — remove it and pick again', '時段已過、已被借走或不在租借日期內，請移除後重選')}
-                                </span>
-                              ) : (
-                                <span className="font-english text-xs text-pink">
-                                  {t('Out of Stock', '缺貨')} ({t('Available', '可借')}: {maxQtyForThisItem})
-                                </span>
-                              )}
-                            </div>
+                            <RowNote>
+                              {item.days
+                                ? t('Slot has passed, is taken or is outside your dates — remove it and pick again', '時段已過、已被借走或不在租借日期內，請移除後重選')
+                                : t('Out of stock — please remove', '已無庫存，請移除')}
+                            </RowNote>
                           )}
                         </div>
 
                         {/* 數量調整。手機：在名稱那一行的右邊，− ＋ 有框（同設備頁明細面板），框 36px、點擊範圍撐到 44px */}
-                        <div className="flex items-center justify-center gap-4 max-md:gap-0 max-md:col-start-3 max-md:row-start-1">
+                        <div className={`flex items-center justify-center gap-4 max-md:gap-0 max-md:col-start-3 max-md:row-start-1 ${dim}`}>
                           <button
                             onClick={() => onQuantityChange(item.id, item.quantity - 1)}
                             disabled={!canDecrement}
@@ -795,7 +842,7 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
                         </div>
 
                         {/* 押金；手機在名稱下面 */}
-                        <div className="font-english text-sm text-white text-center max-md:col-start-2 max-md:row-start-2 max-md:text-left">
+                        <div className={`font-english text-sm text-white text-center max-md:col-start-2 max-md:row-start-2 max-md:text-left ${dim}`}>
                           NT$ {(item.deposit * qty).toLocaleString()}
                         </div>
                       </ItemRow>
@@ -808,6 +855,20 @@ const CartList: React.FC<CartListProps> = ({ cart, onQuantityChange, onRemoveIte
           </div>
         )
       })}
+
+      {Object.entries(goneGroups).map(([k, items]) => (
+        <div key={`gone-${k}`} className="mb-8">
+          <h3 className={`font-english ${mobile ? 'text-sm' : 'text-xl'} text-white opacity-50`}>
+            {formatDate(items[0].startDate)} - {formatDate(items[0].endDate)}
+          </h3>
+          <div className="py-4 max-md:py-2">
+            <span className={`${CHIP} bg-gray-dark text-white`}>
+              {(items[0].bookingType || 'little') === 'little' ? t('Space · Personal', '空間・個人') : t('Space · Group', '空間・團體')}
+            </span>
+          </div>
+          {ghostRows(items, new Set())}
+        </div>
+      ))}
 
       {/* 圖片預覽 */}
       {previewImage && <ImageLightbox src={previewImage} alt={t('Equipment image', '設備圖片')} onClose={() => setPreviewImage(null)} />}

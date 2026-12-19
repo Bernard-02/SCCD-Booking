@@ -10,7 +10,6 @@ const LOGIN_STORAGE_KEY = 'sccd_login_data'
 
 export interface LoginData {
   student: Student
-  token: string
   loginTime: number
   expiresIn: number
   rememberMe: boolean

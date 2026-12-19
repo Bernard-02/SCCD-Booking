@@ -16,15 +16,18 @@ as $$
   end;
 $$;
 
--- 設備：每一筆＝數量、起訖、分時段設備只佔的那幾天（days）、狀態、借用人
-create or replace function public.equipment_bookings(p_start date, p_end date)
-returns table(item_id text, quantity int, start_date date, end_date date, days date[], status text, borrower text)
+-- 設備：每一筆＝數量、起訖、分時段設備只佔的那幾天（days）、狀態、借用人、使用原因（2026-12-15 加，同空間只給登入的人看）
+-- 回傳欄位變了，create or replace 改不了，要先 drop
+drop function if exists public.equipment_bookings(date, date);
+create function public.equipment_bookings(p_start date, p_end date)
+returns table(item_id text, quantity int, start_date date, end_date date, days date[], status text, borrower text, reason text)
 language sql
 security definer set search_path = public
 stable
 as $$
   select oi.item_id, oi.quantity, o.start_date, o.end_date, oi.days, o.status,
-    case when auth.uid() is not null then s.student_id || ' ' || public.mask_name(s.name) end as borrower
+    case when auth.uid() is not null then s.student_id || ' ' || public.mask_name(s.name) end as borrower,
+    case when auth.uid() is not null then o.reason end as reason
   from public.order_items oi
   join public.orders o on o.id = oi.order_id
   join public.students s on s.id = o.student_id

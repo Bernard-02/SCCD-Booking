@@ -114,6 +114,9 @@ export const getBlockImage = (blockId: string): string => {
   return AREA_IMAGE_MAP[getBlockArea(blockId)] || FALLBACK_BLOCK_IMAGE
 }
 
+/** 編號區一區借幾格以內直接列在名稱括號裡，再多就收成「中庭（48 格）」＋chevron 展開（2026-12-18 Bernard；清單 CartList、訂單明細 OrderDetail） */
+export const AREA_INLINE = 5
+
 /** 以「字母前綴 + 數字尾」自然排序（A1 < A2 < A10 < B1） */
 export const sortBlockIds = (ids: string[]): string[] => {
   return [...ids].sort((a, b) => {

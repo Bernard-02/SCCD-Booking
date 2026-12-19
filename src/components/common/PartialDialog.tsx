@@ -36,12 +36,15 @@ const PartialDialog: React.FC<PartialDialogProps> = ({
   const t = useT()
   const runs = useMemo(() => contiguousRuns(okDays, days), [okDays, days])
   const [pick, setPick] = useState(0)
-  useEffect(() => { if (isOpen) setPick(0) }, [isOpen])
+  // 滑鼠滑過的那段（2026-12-15 Bernard）：日期帶上只亮那段（選中的那段也退回 50%），移開才回到選中的那段
+  const [hover, setHover] = useState<number | null>(null)
+  useEffect(() => { if (isOpen) { setPick(0); setHover(null) } }, [isOpen])
   const seg = runs[pick] ?? runs[0]
   if (!seg || days.length === 0) return null
 
   const span = `${md(days[0])} – ${md(days[days.length - 1])}`
-  const inSeg = (d: string) => d >= seg[0] && d <= seg[1]
+  const lit = (hover !== null && runs[hover]) || seg
+  const inSeg = (d: string) => d >= lit[0] && d <= lit[1]
   const lenOf = (r: [string, string]) => days.indexOf(r[1]) - days.indexOf(r[0]) + 1
   const othersZh = affectsOthers ? '，清單裡其他同類品項也會改用這段日期重新檢查' : ''
   const othersEn = affectsOthers ? ', and other items of the same type in your list will be rechecked' : ''
@@ -64,7 +67,7 @@ const PartialDialog: React.FC<PartialDialogProps> = ({
       onConfirm={() => onConfirm(seg[0], seg[1])}
       onCancel={onCancel}
     >
-      {/* 日期帶（示意，不能點）：一天一個小圓角矩形、一排 10 天超過就換行，綠＝夠、粉＝不夠、亮綠＝目前選的段 */}
+      {/* 日期帶（示意，不能點）：一天一個小圓角矩形、一排 10 天超過就換行，綠＝夠、粉＝不夠、亮綠＝目前選的段＋滑鼠滑過的段 */}
       <div className="mt-4">
         <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${Math.min(days.length, 10)}, minmax(0, 1fr))` }} aria-hidden="true">
           {days.map(d => (
@@ -84,6 +87,8 @@ const PartialDialog: React.FC<PartialDialogProps> = ({
             key={r[0]}
             type="button"
             onClick={() => setPick(i)}
+            onPointerEnter={e => { if (e.pointerType === 'mouse') setHover(i) }}
+            onPointerLeave={() => setHover(null)}
             className={`group h-9 pl-3 pr-2 rounded-lg text-xs inline-flex items-center gap-2 ${i === pick ? 'bg-white text-black cursor-pointer' : `bg-gray-dark text-white ${BTN_INVERT}`}`}
             aria-label={`${md(r[0])} – ${md(r[1])}，${lenOf(r)} ${t('days', '天')}`}
           >

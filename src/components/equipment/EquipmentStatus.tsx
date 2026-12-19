@@ -2,11 +2,10 @@
  * 設備現況（前台；設備頁「清單／現況」切換的另一面）。2026-12-01 Bernard 改版，參考學會原本的試算表：
  * 不再一天一格（逐日夠不夠由清單選日期後的綠／橘／粉負責），改成一列一個設備＝圖片、名稱、存放地點、總量／在庫／借用中（今天），
  * 借用中只算今天佔著的（起租日還沒到的不算，2026-12-01 Bernard），在庫＝總量－借用中。
- * 有人借的（含還沒到起租日的）可以展開：這學期內的每一筆＝數量、借用人、借出中／已預約／逾期、起租日／歸還日，旁邊（手機在下面）一條時間軸，
- * 同一個設備的幾筆對齊同一條刻度，重疊、空檔一眼看得出來；逾期的排最前面。回答的是「不夠的話誰拿著、什麼時候還、找誰協調」。
- * 時間軸＝這學期（2026-12-02 Bernard）：今天起到下一個寒暑假的最後一天，假期也排進來、時間軸上那一段變暗。
- * 寒暑假只看後台營業時間頁設定的（rental_blackouts），不自己猜；還沒設定就先排 31 天（同空間現況）。
- * 借用人只有登入才有（學號＋王O明，supabase/status-bookings.sql 在資料庫就遮好），訪客只看得到數量與日期。
+ * 有人借的（含還沒到起租日的）可以展開：這學期內的每一筆一列＝狀態 chip、借用人、數量、起租日、歸還日、使用原因（2026-12-15 Bernard 參考學會的試算表，
+ * 原本旁邊一條時間軸畫重疊）；逾期的排最前面。回答的是「不夠的話誰拿著、什麼時候還、找誰協調」。
+ * 這學期＝今天起到下一個寒暑假的最後一天（2026-12-02 Bernard）：寒暑假只看後台營業時間頁設定的（rental_blackouts），不自己猜；還沒設定就先排 31 天（同空間現況）。
+ * 借用人與原因只有登入才有（學號＋王O明，supabase/status-bookings.sql 在資料庫就遮好），訪客只看得到狀態、數量與日期。
  * 列哪些設備同清單：分類（全部／各分類／收藏）＋搜尋名稱；分時段的雷切機午班＋晚班同清單併成一列（每一筆標哪一班）。
  */
 
@@ -15,12 +14,15 @@ import { useEquipmentData, useItemName, fetchEquipmentBookings, type EquipmentBo
 import { fetchBlackouts } from '../../services/ordersService'
 import { useBookmarkStore } from '../../stores/bookmarkStore'
 import { useT } from '../../stores/langStore'
-import { contiguousRuns, daysLabel, dayKeysBetween, fromDateKey, toDateKey } from '../../utils/timeUtils'
-import { BOOKING_STATUS as BOOKING, bookingOccupies as occupies, StatusLegend } from '../common/DailyStatus'
+import { daysLabel, fromDateKey, toDateKey } from '../../utils/timeUtils'
+import { BOOKING_STATUS as BOOKING, bookingOccupies as occupies } from '../common/DailyStatus'
+import { CHIP_SM } from '../common/btn'
 import { SHIFT_RE, shiftBaseName } from '../../utils/bundleUtils'
 import ImageLightbox from '../common/ImageLightbox'
+import Collapse from '../common/Collapse'
 
-const md = (key: string) => `${Number(key.slice(5, 7))}/${Number(key.slice(8, 10))}`
+/** 2026-12-11 → 2026/12/11（展開裡的借用期間，2026-12-15 Bernard） */
+const ymd = (key: string) => key.replace(/-/g, '/')
 const DEFAULT_DAYS = 31 // 後台還沒設定寒暑假時排幾天
 
 const EquipmentStatus: React.FC<{ selectedCategory: string; search?: string }> = ({ selectedCategory, search = '' }) => {
@@ -29,9 +31,6 @@ const EquipmentStatus: React.FC<{ selectedCategory: string; search?: string }> =
   const equipmentData = useEquipmentData()
   const bookmarkStore = useBookmarkStore()
   const today = useMemo(() => toDateKey(new Date()), [])
-  // 時間軸上的每一天（今天到學期的假期結束）與這學期的假期；讀完才有
-  const [axis, setAxis] = useState<string[]>([])
-  const [brk, setBrk] = useState<{ start: string } | null>(null)
   // 設備 id → 每一筆借用；null＝還在讀
   const [bookings, setBookings] = useState<Record<string, EquipmentBooking[]> | null>(null)
   const [failed, setFailed] = useState(false)
@@ -42,34 +41,16 @@ const EquipmentStatus: React.FC<{ selectedCategory: string; search?: string }> =
     let alive = true
     fetchBlackouts()
       .then(async list => {
-        // 這學期的假期＝今天之後最早開始的那個寒暑假（放假中的話就是下一個，也就是下學期的）
+        // 列這學期的：今天到下一個寒暑假的最後一天（今天之後最早開始的那個；放假中的話就是下學期的）
         const next = list.filter(b => b.start > today).sort((a, b) => a.start.localeCompare(b.start))[0]
         const end = fromDateKey(next?.end ?? today)
         if (!next) end.setDate(end.getDate() + DEFAULT_DAYS - 1)
-        const days = dayKeysBetween(fromDateKey(today), end)
-        const map = await fetchEquipmentBookings(today, days[days.length - 1])
-        if (alive) { setAxis(days); setBrk(next ?? null); setBookings(map) }
+        const map = await fetchEquipmentBookings(today, toDateKey(end))
+        if (alive) setBookings(map)
       })
       .catch(err => { console.error('讀取現況失敗:', err); if (alive) setFailed(true) })
     return () => { alive = false }
   }, [today])
-
-  const pct = (n: number) => `${(n / axis.length) * 100}%`
-  const breakAt = brk ? axis.indexOf(brk.start) : -1
-  // 刻度：今天、每個月 1 號、放假那天（後台存的都叫「寒暑假」，照月份寫寒假／暑假）；
-  // 月刻度離前一個或放假那天太近（< 全長 8%）就不標，放假中的也不標，字才不會疊在一起
-  const ticks = useMemo(() => {
-    const near = axis.length * 0.08
-    const list = [{ i: 0, label: t('Today', '今天') }]
-    axis.forEach((d, i) => {
-      if (i > 0 && d.endsWith('-01') && i - list[list.length - 1].i >= near && (breakAt < 0 || breakAt - i >= near)) list.push({ i, label: md(d) })
-    })
-    if (breakAt > 0) {
-      const m = Number(axis[breakAt].slice(5, 7))
-      list.push({ i: breakAt, label: `${m >= 5 && m <= 9 ? t('Summer break', '暑假') : t('Winter break', '寒假')} ${md(axis[breakAt])}` })
-    }
-    return list
-  }, [axis, breakAt, t])
 
   const rows = useMemo(() => {
     const bookmarked = new Set(bookmarkStore.getAllBookmarks())
@@ -98,37 +79,14 @@ const EquipmentStatus: React.FC<{ selectedCategory: string; search?: string }> =
     return next
   })
 
-  // 一筆的時間軸：底是整段，假期那段變暗，借的那幾天上色；超出時間軸的那頭不圓（看得出來還沒結束）。逾期沒還的一路畫到底
-  const track = (b: EquipmentBooking) => {
-    const on = new Set(axis.filter(d => occupies(b, d)))
-    return (
-      <div className="relative w-full md:flex-1 h-2 rounded-full bg-gray-dark">
-        {breakAt > 0 && <div className="absolute inset-y-0 right-0 rounded-r-full bg-gray-darker" style={{ left: pct(breakAt) }} />}
-        {contiguousRuns(on, axis).map(([s, e]) => {
-          const from = axis.indexOf(s), to = axis.indexOf(e)
-          const openLeft = from === 0 && b.start < today, openRight = to === axis.length - 1 && (b.end > e || b.status === 'overdue')
-          return (
-            <div
-              key={s}
-              className={`absolute inset-y-0 ${BOOKING[b.status].bar} ${openLeft ? '' : 'rounded-l-full'} ${openRight ? '' : 'rounded-r-full'}`}
-              style={{ left: pct(from), width: pct(to - from + 1) }}
-            />
-          )
-        })}
-      </div>
-    )
-  }
-
   // 數字三欄與右邊的展開箭頭：表頭、每一列同寬才對齊
   const NUM = 'w-20 max-md:w-12 shrink-0 text-center'
 
   return (
     // 表頭不動，只有清單捲（同清單檢視）：往下捲時表頭固定，清單也不會捲到右上角的切換鈕底下
     <div className="w-full h-full flex flex-col">
-      {/* 不寫說明（2026-12-02 Bernard）。桌機留白同清單表頭上方（60px，右上角是「清單／現況」切換鈕）、圖例在左欄左下角；lg 以下這裡放圖例 */}
-      <div className="lg:h-[60px] flex-shrink-0 flex flex-wrap items-center gap-x-4 gap-y-1 max-lg:mb-3 text-xs text-gray-light">
-        <StatusLegend available={false} className="contents lg:hidden" />
-      </div>
+      {/* 不寫說明（2026-12-02 Bernard）、沒有圖例（狀態 chip 自己寫字，2026-12-15 Bernard）。桌機留白同清單表頭上方（60px，右上角是「清單／現況」切換鈕） */}
+      <div className="max-lg:hidden h-[60px] flex-shrink-0" />
 
       {failed ? (
         <p className="py-16 text-center text-sm text-gray-light">{t('Couldn’t load the availability. Please try again later.', '現況讀取失敗，請稍後再試')}</p>
@@ -159,6 +117,13 @@ const EquipmentStatus: React.FC<{ selectedCategory: string; search?: string }> =
             const partial = !!evening && outOf('noon') !== outOf('evening')
             const stock = Math.max(0, total - out)
             const isOpen = list.length > 0 && open.has(e.id)
+            // 展開的表格（2026-12-15 Bernard，參考學會的試算表；原本是時間軸）：狀態 chip、借用人、數量、借用期間（yyyy/mm/dd–yyyy/mm/dd）、使用原因，不寫欄名。
+            // 桌機整個展開是一個 grid（每一筆 contents）：欄寬跟著最寬的內容，數量／期間／原因之間一樣 24px；借用人那欄撐開，後面三欄靠右邊、字靠左（數量靠右）。
+            // 手機疊成三行＝狀態＋借用人＋數量／期間／原因。訪客拿不到借用人與原因（who＝false），原因那欄不列
+            const who = list.some(b => b.borrower)
+            const grid = who
+              ? 'md:grid md:grid-cols-[auto_minmax(0,1fr)_auto_auto_auto] md:gap-x-6 md:gap-y-4 md:items-center'
+              : 'md:grid md:grid-cols-[auto_minmax(0,1fr)_auto_auto] md:gap-x-6 md:gap-y-4 md:items-center'
             const head = (
               <>
                 {/* 點圖放大（同清單）；不讓整列跟著展開 */}
@@ -187,46 +152,35 @@ const EquipmentStatus: React.FC<{ selectedCategory: string; search?: string }> =
                   ? <button type="button" onClick={() => toggle(e.id)} aria-expanded={isOpen} className={`${rowCls} cursor-pointer hover:bg-white/10`}>{head}</button>
                   : <div className={rowCls}>{head}</div>}
 
-                {isOpen && (
-                  // 桌機：左邊文字、右邊時間軸；手機：時間軸在文字下面、整寬。刻度列跟每一條時間軸對齊
-                  <div className="pl-[80px] pr-2 max-md:px-0 pb-3">
-                    <div className="flex max-md:flex-col gap-x-6">
-                      <div className="w-64 shrink-0 max-md:hidden" />
-                      <div className="relative w-full md:flex-1 h-5 text-2xs text-gray-light font-english">
-                        {ticks.map(({ i, label }) => (
-                          <span key={i} className="absolute top-0 whitespace-nowrap" style={{ left: pct(i) }}>{label}</span>
-                        ))}
-                      </div>
-                    </div>
+                {list.length > 0 && (
+                  // 展開收合同其他 accordion（Collapse，2026-12-15 Bernard：原本直接跳出來）。上下留白：滑過上面那列時反白的底不會貼著內容
+                  <Collapse open={isOpen}>
+                  {/* 左邊對齊名稱（圖 56＋間距 16＋列的 px-2 8＝80）；右邊到展開箭頭的左緣為止（箭頭 20＋列的 px-2 8＝28，2026-12-18 Bernard：不頂到最右邊） */}
+                  <div className={`pl-[80px] pr-[28px] max-md:px-0 py-2 md:py-4 text-xs text-white ${grid}`}>
                     {list.map((b, i) => {
                       const s = BOOKING[b.status]
                       const gap = b.borrower?.indexOf(' ') ?? -1
                       const shift = b.shift && (b.shift === 'noon' ? t('Noon', '午班') : t('Evening', '晚班'))
+                      // 每一筆的格子數要一樣（同一個 grid），所以借用人、原因沒有也留一格空的；手機空的不畫
                       return (
-                        <div key={i} className="flex max-md:flex-col md:items-center gap-x-6 gap-y-2 py-2">
-                          <div className="w-64 shrink-0 text-xs">
-                            <div className="text-white">
-                              <span className="font-english">{b.quantity}</span> {t('pcs', '個')}
-                              {/* 借用人只有登入才拿得到；學號＋名字不拆開換行 */}
-                              {b.borrower && <span className="text-gray-light"> · <span className="whitespace-nowrap"><span className="font-english">{b.borrower.slice(0, gap)}</span> {b.borrower.slice(gap + 1)}</span></span>}
-                            </div>
-                            {/* 狀態＋起租日／歸還日（分時段的雷切機寫哪一班＋借的那幾天），日期白字 */}
-                            <div className="mt-1 text-2xs text-gray-light">
-                              <span className={s.text}>{t(s.en, s.zh)}</span>
-                              {b.days
-                                ? <> · <span className="whitespace-nowrap">{shift ?? t('Days', '使用日')} <span className="font-english text-white">{daysLabel(b.days)}</span></span></>
-                                : <>
-                                    {shift && <> · {shift}</>}
-                                    {' · '}<span className="whitespace-nowrap">{t('Start', '起租日')} <span className="font-english text-white">{md(b.start)}</span></span>
-                                    {' · '}<span className="whitespace-nowrap">{t('Return', '歸還日')} <span className="font-english text-white">{md(b.end)}</span></span>
-                                  </>}
-                            </div>
-                          </div>
-                          {track(b)}
+                        <div key={i} className="md:contents max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-2 max-md:gap-y-1 max-md:py-2">
+                          <span className={`${CHIP_SM} justify-self-start text-black ${s.bar}`}>{t(s.en, s.zh)}</span>
+                          {/* 學號＋名字不拆開換行；訪客是空的，桌機照樣佔那欄（把後面推到右邊） */}
+                          <span className="whitespace-nowrap max-md:empty:hidden">{b.borrower && <><span className="font-english">{b.borrower.slice(0, gap)}</span> {b.borrower.slice(gap + 1)}</>}</span>
+                          {/* 數量：已預約的黃字（還沒拿走、不算借用中，2026-12-15 Bernard） */}
+                          <span className="md:text-right"><span className={`font-english ${b.status === 'pending' ? 'text-yellow' : ''}`}>{b.quantity}</span><span className="md:hidden"> {t('pcs', '個')}</span></span>
+                          {/* 借用期間；分時段的雷切機寫哪一班＋借的那幾天 */}
+                          <span className="max-md:basis-full whitespace-nowrap">
+                            {shift || b.days
+                              ? <><span className="text-gray-light">{shift ?? t('Days', '使用日')}</span> <span className="font-english">{b.days ? daysLabel(b.days) : `${ymd(b.start)}–${ymd(b.end)}`}</span></>
+                              : <span className="font-english">{ymd(b.start)}–{ymd(b.end)}</span>}
+                          </span>
+                          {who && <span className="max-md:basis-full max-md:empty:hidden md:max-w-60 font-chinese whitespace-pre-wrap break-words">{b.reason}</span>}
                         </div>
                       )
                     })}
                   </div>
+                  </Collapse>
                 )}
               </li>
             )

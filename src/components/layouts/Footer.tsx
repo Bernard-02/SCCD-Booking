@@ -9,6 +9,7 @@ import React, { useState, useRef, useEffect } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../../contexts/AuthContext'
 import { useIsMobile } from '../../hooks/useIsMobile'
+import { usePopExit } from '../../hooks/useDialogExit'
 import { useLangStore, useT } from '../../stores/langStore'
 import BottomNav from './BottomNav'
 
@@ -25,6 +26,7 @@ const Footer: React.FC = () => {
   const isMobile = useIsMobile()
   const toggleLang = useLangStore((s) => s.toggleLang)
   const [linksMenuOpen, setLinksMenuOpen] = useState(false)
+  const linksExit = usePopExit() // 連結選單收起時縮回去
   const [isHovering, setIsHovering] = useState(false)
   const [easterEggText, setEasterEggText] = useState('')
   const [showEasterEgg, setShowEasterEgg] = useState(false)
@@ -199,7 +201,7 @@ const Footer: React.FC = () => {
             {/* 一個框裝三行連結，樣子同下拉選單（adminUi 的 Select：gray-darker 底、1.5px 框、16px 圓角、p-2；選項 8px 圓角、hover white/10；2026-12-04 Bernard，原本三張各自有框的卡片）。
                 選項兩邊都是 icon，左右各 8px；固定 36px 高（同 Select 的選項）＋leading-none，用字本身置中 */}
             {linksMenuOpen && (
-              <div className="absolute bottom-full right-0 mb-4 min-w-[240px] p-2 bg-gray-darker border-[1.5px] border-gray-mid rounded-2xl" style={{ zIndex: 1000 }}>
+              <div ref={linksExit} className="pop-in origin-bottom-right absolute bottom-full right-0 mb-4 min-w-[240px] p-2 bg-gray-darker border-[1.5px] border-gray-mid rounded-2xl" style={{ zIndex: 1000 }}>
                 {EXTERNAL_LINKS.map(({ en, zh, icon, href }) => (
                   <a
                     key={href}

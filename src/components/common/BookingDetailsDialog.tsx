@@ -7,7 +7,7 @@
  *   選項＝系學會值班時段；取件限起租日當天，繳押金限送單後 24 工作時內且不晚於取件（可同一時段＝同時進行）。
  */
 
-import { BTN, DIALOG_CTA } from '@/components/common/btn'
+import { BTN, DIALOG_CTA, TIP, TIP_HIDDEN } from '@/components/common/btn'
 import CloseButton from './CloseButton'
 import { Select } from '../admin/adminUi'
 import React, { useState, useEffect } from 'react'
@@ -264,7 +264,7 @@ const BookingDetailsDialog: React.FC<BookingDetailsDialogProps> = ({
                     >
                       <span className="material-symbols-outlined" style={{ fontSize: '18px' }} aria-hidden="true">info</span>
                     </button>
-                    <div role="tooltip" className={`absolute top-full left-0 mt-2 w-max max-w-[min(18rem,calc(100vw-7rem))] px-3 py-2 bg-gray-dark text-white text-xs rounded-xl pointer-events-none z-10 ${teacherTip ? '' : 'invisible group-hover:visible'}`}>
+                    <div role="tooltip" className={`absolute top-full left-0 mt-2 w-max max-w-[min(18rem,calc(100vw-7rem))] px-3 py-2 bg-gray-dark text-white text-xs rounded-xl origin-top-left ${TIP} pointer-events-none z-10 ${teacherTip ? '' : TIP_HIDDEN}`}>
                       {t('Whose course or project this is for; write “Personal” for your own work.', '為哪位老師的課或專案借的，自己創作填「個人」。')}
                     </div>
                   </div>

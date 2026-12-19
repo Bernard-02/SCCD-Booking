@@ -93,23 +93,17 @@ export const NotificationList: React.FC<{
   )
 }
 
-const NotificationPanel: React.FC<{
-  items: AppNotification[]
-  onClose: () => void
-  onSelect?: (n: AppNotification) => void
-  zhOnly?: boolean
-  className?: string
-  style?: React.CSSProperties
-}> = ({ items, onClose, onSelect, zhOnly, className = '', style }) => {
-  const t = useZh(zhOnly)
+const NotificationPanel: React.FC<{ items: AppNotification[]; onClose: () => void }> = ({ items, onClose }) => {
+  const t = useZh()
   return (
-    <div className={`w-[400px] max-w-[calc(100vw-3rem)] bg-gray-darker border-[1.5px] border-gray-mid rounded-2xl overflow-hidden ${className}`} style={style}>
+    <div className="w-[400px] max-w-[calc(100vw-3rem)] bg-gray-darker border-[1.5px] border-gray-mid rounded-2xl overflow-hidden">
       <div className="flex justify-between items-center p-4 border-b border-gray-mid">
         <h2 className="text-sm text-white">{t('Notification', '通知')}</h2>
         <CloseButton onClick={onClose} label={t('Close', '關閉')} />
       </div>
-      <div className="max-h-[400px] overflow-y-auto custom-scrollbar">
-        <NotificationList items={items} onSelect={onSelect} onAction={onClose} zhOnly={zhOnly} />
+      {/* 照樣能捲、不畫捲軸（捲軸只給文字，卡片／清單不畫，2026-12-18 Bernard） */}
+      <div className="max-h-[400px] overflow-y-auto">
+        <NotificationList items={items} onAction={onClose} />
       </div>
     </div>
   )

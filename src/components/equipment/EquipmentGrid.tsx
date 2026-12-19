@@ -5,7 +5,7 @@
  * 點卡片（或右邊的加入鈕）從下往上滑出明細面板，在那裡看其餘欄位、選數量、加入清單（2026-11-19）。
  */
 
-import { BTN, BTN_OUTLINE, CHIP, STEP_BOX, TAP } from '@/components/common/btn'
+import { BTN, BTN_OUTLINE, CHIP, STEP_BOX, TAP, TIP, TIP_HIDDEN } from '@/components/common/btn'
 import Collapse from '../common/Collapse'
 import ImageLightbox from '../common/ImageLightbox'
 import React, { useState, useEffect, useMemo, useRef } from 'react'
@@ -17,7 +17,7 @@ import { useBookmarkStore } from '../../stores/bookmarkStore'
 import { useCart, loginPath, takePendingSelection } from '../../hooks/useCart'
 import { useDateSelection } from '../../contexts/DateSelectionContext'
 import { useAuth } from '../../contexts/AuthContext'
-import { useEquipmentData, useItemName, fetchEquipmentReserved, fetchEquipmentReservedDaily } from '../../services/equipmentService'
+import { useEquipmentData, useItemName, cachedEquipmentAvailability, loadEquipmentAvailability } from '../../services/equipmentService'
 import type { ReservedInfo } from '../../services/equipmentService'
 import { fetchClosedDates } from '../../services/ordersService'
 import { toDateKey, rescheduleCategory } from '../cart/cartHelpers'
@@ -27,6 +27,7 @@ import BottomSheet from '../common/BottomSheet'
 import ShiftDialog, { type Shift, type SlotState } from './ShiftDialog'
 import Toast from '../common/Toast'
 import { useT } from '../../stores/langStore'
+import { useStaggerOnce } from '../../hooks/useStaggerOnce'
 
 // 分時段設備的名稱結尾：「雷切機（午班）」「雷切機（晚班）」＝bundleUtils.SHIFT_RE（卡片名稱用 bundleUtils.shiftBaseName 去掉結尾，英文的 (Noon)／(Evening) 也去掉）
 
@@ -40,6 +41,8 @@ interface EquipmentGridProps {
 const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusFilters, search = '', bundleMode = false }) => {
   const t = useT()
   const itemName = useItemName()
+  // 第一次出現才一列一列浮上來；清單／現況切回來（這個元件會重新掛上）不重播（2026-12-18 Bernard）
+  const [staggerCls, staggerEvents] = useStaggerOnce('equipment-list')
   const [equipment, setEquipment] = useState<Equipment[]>([])
   // 數量允許暫存空字串：使用者可先清空再輸入，失焦時若無有效值會回到 1
   // 訪客被導去登入前的選取（數量），回來後還原；add＝當時按加入清單的那一列（設備或組合），登入回來自動加進去
@@ -85,36 +88,37 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
   // 檢查是否已選擇日期
   const hasSelectedDates = equipmentDates.startDate !== null && equipmentDates.endDate !== null
 
+  const startKey = equipmentDates.startDate ? toDateKey(equipmentDates.startDate) : null
+  const endKey = equipmentDates.endDate ? toDateKey(equipmentDates.endDate) : null
+  // 這段日期手上已經有的佔用（equipmentService 留在記憶體的那份）：有就第一個畫面直接畫真的狀態，背景再抓新的
+  const cachedAvail = startKey && endKey ? cachedEquipmentAvailability(startKey, endKey) : undefined
+
   // 該時段各設備的真實佔用量（來自生效訂單）
-  const [reservedMap, setReservedMap] = useState<Record<string, ReservedInfo>>({})
+  const [reservedMap, setReservedMap] = useState<Record<string, ReservedInfo>>(() => cachedAvail?.reserved ?? {})
   // 逐日佔用（部分時段可借用，supabase/partial-availability.sql）；RPC 不在時為 null → 退回整段判定
-  const [dailyMap, setDailyMap] = useState<Record<string, Record<string, number>> | null>(null)
+  const [dailyMap, setDailyMap] = useState<Record<string, Record<string, number>> | null>(() => cachedAvail?.daily ?? null)
   // 正在開選段 popup 的設備
   const [partialItem, setPartialItem] = useState<Equipment | null>(null)
   // 正在開選時段 popup 的分時段設備（午班那個，卡片的代表）
   const [shiftItem, setShiftItem] = useState<Equipment | null>(null)
-  // 目前區間的佔用查完了沒（登入回來自動加入要等它，不然會用「沒人借」去判斷）
-  const [availLoaded, setAvailLoaded] = useState(false)
-
-  const startKey = equipmentDates.startDate ? toDateKey(equipmentDates.startDate) : null
-  const endKey = equipmentDates.endDate ? toDateKey(equipmentDates.endDate) : null
+  // 目前區間的佔用查完了沒（登入回來自動加入要等它，不然會用「沒人借」去判斷；清單也等它才畫，見 ready）
+  const [availLoaded, setAvailLoaded] = useState(!!cachedAvail)
 
   useEffect(() => {
-    setAvailLoaded(false)
     if (!startKey || !endKey) {
+      setAvailLoaded(false)
       setReservedMap({})
       setDailyMap(null)
       return
     }
+    const hit = cachedEquipmentAvailability(startKey, endKey)
+    if (hit) { setReservedMap(hit.reserved); setDailyMap(hit.daily) }
+    setAvailLoaded(!!hit)
     let mounted = true
-    Promise.allSettled([
-      fetchEquipmentReserved(startKey, endKey)
-        .then(map => { if (mounted) setReservedMap(map) })
-        .catch(err => console.error('讀取設備佔用失敗:', err)),
-      fetchEquipmentReservedDaily(startKey, endKey)
-        .then(map => { if (mounted) setDailyMap(map) })
-        .catch(err => { console.warn('逐日佔用 RPC 不可用，退回整段判定:', err); if (mounted) setDailyMap(null) })
-    ]).then(() => { if (mounted) setAvailLoaded(true) })
+    loadEquipmentAvailability(startKey, endKey)
+      .then(v => { if (mounted) { setReservedMap(v.reserved); setDailyMap(v.daily) } })
+      .catch(err => console.error('讀取設備佔用失敗:', err))
+      .finally(() => { if (mounted) setAvailLoaded(true) })
     return () => { mounted = false }
   }, [startKey, endKey])
 
@@ -215,7 +219,7 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
     .map(b => {
       const first = equipmentData[b.items[0].equipmentId]
       const sets = Math.min(...b.items.map(c => Math.floor(equipmentData[c.equipmentId].originalQuantity / c.quantity)))
-      return { ...first, id: b.id, name: b.name, deposit: b.deposit, mainImage: b.image ?? first.mainImage, originalQuantity: sets, availableQuantity: sets }
+      return { ...first, id: b.id, name: b.name, deposit: b.deposit, mainImage: b.image ?? first.mainImage, originalQuantity: sets }
     }), [bundles, equipmentData])
   // 這一列是組合的話＝那個組合（設備那幾列回 undefined）
   const rowBundle = (id: string) => bundles.find(b => b.id === id)
@@ -317,10 +321,12 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
   const [bundleOffer, setBundleOffer] = useState<{ item: Equipment; quantity: number; bundle: Bundle; sets: number | ''; maxSets: number; open?: boolean } | null>(null)
   // 組合模式表格「內容」那一欄的 ⓘ：點了看一組有哪些零件（2026-12-04 Bernard：原本列在名稱下面）
   const [partsBundle, setPartsBundle] = useState<Bundle | null>(null)
-  // 表格欄寬：組合模式在名稱後面多一欄「內容」，40px 同收藏欄（再寬名稱欄在 1280 的桌機會被擠到斷行）
+  // 表格欄寬：組合模式在名稱後面多一欄「內容」，40px 同收藏欄（再寬名稱欄在 1280 的桌機會被擠到斷行）。
+  // 容器 820～940（視窗大約 1090～1240）收緊：縮圖 64（同卡片）、數字欄照表頭字寬、數量鈕間距 8、欄距 12——
+  // 原本 940 以下就切成卡片，1123 寬的視窗看不到表頭（2026-12-18 Bernard）；組合模式「內容」欄 48（英文 Contents 才不會貼著 Total Qty），820 時名稱欄還有 114
   const tableCols = bundleMode
-    ? 'grid-cols-[6px_40px_80px_1fr_40px_80px_80px_90px_100px_120px_60px]'
-    : 'grid-cols-[6px_40px_80px_1fr_80px_80px_90px_100px_120px_60px]'
+    ? 'grid-cols-[6px_40px_80px_1fr_40px_80px_80px_90px_100px_120px_60px] @min-[820px]:@max-[940px]:grid-cols-[6px_40px_64px_1fr_48px_64px_64px_84px_84px_88px_44px]'
+    : 'grid-cols-[6px_40px_80px_1fr_80px_80px_90px_100px_120px_60px] @min-[820px]:@max-[940px]:grid-cols-[6px_40px_64px_1fr_64px_64px_84px_84px_88px_44px]'
 
   // 本張設備單（同時段）的購物車品項
   const groupItems = (): CartItem[] => {
@@ -685,7 +691,7 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
   const closeSheet = () => setSheetOpen(false)
 
   return (
-    // 表格 RWD：表頭與列都接 card: 變體，容器 < 940px 改卡片（index.css），不再橫向捲動
+    // 表格 RWD：表頭與列都接 card: 變體，容器 < 820px 改卡片（index.css；820～940 收緊欄寬，見 tableCols），不再橫向捲動
     <div className="w-full h-full flex flex-col pt-[60px] max-lg:pt-0">
       {/* Toast 通知 */}
       {toastMessage && (
@@ -711,7 +717,7 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
       )}
       {/* 分時段的設備：選哪幾天的午班／晚班；清單裡已經選的先點好 */}
       {shiftItem && shiftGroups[shiftItem.id] && (() => {
-        const { evening, both } = shiftGroups[shiftItem.id]
+        const { evening } = shiftGroups[shiftItem.id]
         const name = shiftBaseName(itemName(shiftItem.id, shiftItem.name))
         const pickedDays = (id: string) => groupItems().find(i => i.id === id)?.days ?? []
         return (
@@ -721,7 +727,6 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
             days={rangeDays}
             stateOf={(s, d) => slotState(s === 'noon' ? shiftItem.id : evening.id, d)}
             initial={{ noon: pickedDays(shiftItem.id), evening: pickedDays(evening.id) }}
-            deposit={both.deposit}
             onConfirm={confirmShift}
             onCancel={() => setShiftItem(null)}
           />
@@ -908,7 +913,7 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
       {/* @container 不放在外層：container 會變成 fixed 的定位基準，全螢幕圖片要留在外面 */}
       <div className="@container flex-1 min-h-0 flex flex-col">
       {/* 表頭 - 固定不滾動；卡片模式每格自帶標籤，不顯示 */}
-      <div className={`grid ${tableCols} items-center gap-4 @[1040px]:gap-6 pb-3 border-b border-gray-mid flex-shrink-0 card:hidden`}>
+      <div className={`grid ${tableCols} items-center gap-4 @[1040px]:gap-6 @min-[820px]:@max-[940px]:gap-x-3 pb-3 border-b border-gray-mid flex-shrink-0 card:hidden`}>
         {/* 狀態指示器列 - 空白表頭 */}
         <div></div>
 
@@ -939,7 +944,7 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
               info
             </span>
             {/* Tooltip */}
-            <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-3 px-3 py-2 bg-gray-dark text-white text-xs whitespace-nowrap rounded-xl opacity-0 invisible group-hover:opacity-100 group-hover:visible pointer-events-none z-50">
+            <div className={`absolute bottom-full left-1/2 -translate-x-1/2 mb-3 px-3 py-2 bg-gray-dark text-white text-xs whitespace-nowrap rounded-xl origin-bottom ${TIP} ${TIP_HIDDEN} pointer-events-none z-50`}>
               {t('Booked, deposit not paid yet', '已送出但未繳押金的設備')}
             </div>
           </div>
@@ -954,9 +959,12 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
         <div className="font-english text-xs text-gray-light text-center"></div>
       </div>
 
-      {filteredEquipment.length > 0 ? (
+      {/* 選了日期、這段的佔用還沒到（手上也沒有）時先不畫清單：不然會先畫「沒人借」的綠，再閃成真的狀態（2026-12-18 Bernard） */}
+      {hasSelectedDates && !availLoaded ? (
+        <div className="flex-1" />
+      ) : filteredEquipment.length > 0 ? (
         // 設備列表 - 可滾動
-        <div className="flex-1 overflow-y-auto">
+        <div className={`flex-1 overflow-y-auto ${staggerCls}`} {...staggerEvents}>
             {filteredEquipment.map(item => {
               const info = rowInfo(item)
               const { group, title, status, setBundle, isAvailable, shownAvail, onHold, deposit, addable } = info
@@ -968,7 +976,7 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
               return (
                 <div
                   key={item.id}
-                  className={`relative grid ${tableCols} gap-4 @[1040px]:gap-6 card:grid-cols-[6px_64px_1fr_44px] card:gap-x-3 card:gap-y-1.5 py-3 card:py-4 border-b border-gray-mid items-center`}
+                  className={`relative grid ${tableCols} gap-4 @[1040px]:gap-6 @min-[820px]:@max-[940px]:gap-x-3 card:grid-cols-[6px_64px_1fr_44px] card:gap-x-3 card:gap-y-1.5 py-3 card:py-4 border-b border-gray-mid items-center`}
                 >
                   {/* 狀態指示器 - 獨立的 grid 列 */}
                   <div className="h-full w-full card:row-span-2" style={{ backgroundColor: getStatusColor(status) }} />
@@ -990,7 +998,7 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
 
                   {/* 設備圖片（點了全螢幕）；卡片模式整張卡片是開明細的鈕（最下面 after:inset-0），圖片疊在它上面才點得到 */}
                   <div
-                    className="w-[80px] h-[80px] card:w-16 card:h-16 card:col-start-2 card:row-start-1 card:row-span-2 card:relative card:z-[1] flex-shrink-0 cursor-pointer overflow-hidden rounded-lg"
+                    className="w-[80px] h-[80px] @min-[820px]:@max-[940px]:w-16 @min-[820px]:@max-[940px]:h-16 card:w-16 card:h-16 card:col-start-2 card:row-start-1 card:row-span-2 card:relative card:z-[1] flex-shrink-0 cursor-pointer overflow-hidden rounded-lg"
                     onClick={(e) => handleImageClick(e, item.mainImage)}
                   >
                     <img
@@ -1061,9 +1069,9 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
                     {shownAvail}
                   </div>
 
-                  {/* 待繳押金數量 */}
+                  {/* 待繳押金數量：有的話白字，借完變灰也看得出來（2026-12-18 Bernard；橘色是部分時段） */}
                   <div className={`font-english text-sm text-center card:hidden ${
-                    !isAvailable ? 'text-gray-mid' : 'text-white'
+                    isAvailable || onHold > 0 ? 'text-white' : 'text-gray-mid'
                   }`}>
                     {onHold}
                   </div>
@@ -1080,7 +1088,7 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
                   </div>
 
                   {/* 數量調整 - +；卡片模式在明細面板裡 */}
-                  <div className="flex items-center justify-center gap-4 card:hidden">{stepper(item, info)}</div>
+                  <div className="flex items-center justify-center gap-4 @min-[820px]:@max-[940px]:gap-2 card:hidden">{stepper(item, info)}</div>
 
                   {/* 加入清單。表格：直接加入（toast 說明加不進去的原因）；
                       卡片：開明細面板，在那裡選數量再加入——after:inset-0 把點擊範圍撐到整張卡片 */}

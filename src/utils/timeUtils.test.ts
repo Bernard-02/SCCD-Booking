@@ -478,14 +478,21 @@ describe('過了最後營業時間的歸還日', () => {
     expect(toDateKey(minEndDate(at(19)))).toBe('2026-11-18')
   })
 
-  it('minEndDate 跟著學會的班：晚班休息 13:00 就算過了、只休午班照舊 19:00、整天公休或週末今天整天不能借', () => {
+  it('minEndDate＝學會下一個還有班的日子：晚班休息 13:00 就算過了、只休午班照舊 19:00、週末與公休往後跳', () => {
     const closed = (...keys: string[]) => new Set(keys)
-    expect(toDateKey(minEndDate(at(12, 59), closed('2026-11-17:evening')))).toBe('2026-11-17')
-    expect(toDateKey(minEndDate(at(13), closed('2026-11-17:evening')))).toBe('2026-11-18')
-    expect(toDateKey(minEndDate(at(18, 59), closed('2026-11-17:noon')))).toBe('2026-11-17')
-    expect(toDateKey(minEndDate(at(8), closed('2026-11-17')))).toBe('2026-11-18')
-    expect(toDateKey(minEndDate(at(8), closed('2026-11-17:noon', '2026-11-17:evening')))).toBe('2026-11-18')
-    expect(toDateKey(minEndDate(new Date(2026, 10, 21, 10), closed()))).toBe('2026-11-22') // 週六
+    const on = (d: number, h: number, c = closed()) => toDateKey(minEndDate(new Date(2026, 10, d, h), c)) // 11/17（二）～11/23（一）
+    expect(on(17, 12, closed('2026-11-17:evening'))).toBe('2026-11-17')
+    expect(on(17, 13, closed('2026-11-17:evening'))).toBe('2026-11-18')
+    expect(on(17, 18, closed('2026-11-17:noon'))).toBe('2026-11-17')
+    expect(on(17, 8, closed('2026-11-17'))).toBe('2026-11-18')
+    expect(on(17, 8, closed('2026-11-17:noon', '2026-11-17:evening'))).toBe('2026-11-18')
+    expect(on(20, 18)).toBe('2026-11-20') // 週五關門前：今天
+    expect(on(20, 19)).toBe('2026-11-23') // 週五關門後：週一（週六日選了也沒班繳押金）
+    expect(on(21, 10)).toBe('2026-11-23') // 週六：週一
+    expect(on(22, 13)).toBe('2026-11-23') // 週日：週一
+    expect(on(19, 20, closed('2026-11-20'))).toBe('2026-11-23') // 週五公休，週四關門後：週一
+    expect(on(20, 19, closed('2026-11-23:noon'))).toBe('2026-11-23') // 週一只休午班：晚班照樣有
+    expect(on(20, 19, closed('2026-11-23'))).toBe('2026-11-24') // 週一整天公休：週二
   })
 
   it('periodExpired：起租日過了，或 19:00 後起租日還是今天（借到明天的也算，2026-12-07 Bernard：今天已經沒辦法取件）', () => {

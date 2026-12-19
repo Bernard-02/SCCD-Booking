@@ -277,8 +277,9 @@ const ModifyOrderDialog: React.FC<Props> = ({
               : t(<>Light orders allow up to <span className="font-english">{LITTLE_MAX}</span> items.</>, <>小量訂單最多 <span className="font-english">{LITTLE_MAX}</span> 件。</>)}</p>
           </div>
 
-          {/* 品項：表頭寫欄位名稱，下面只放數字 */}
-          <div className="flex flex-col">
+          {/* 品項：表頭寫欄位名稱，下面只放數字。最後一列不畫底線（2026-12-13 Bernard：下面緊接著新增設備的框）；
+              :not(:first-child)＝一列都沒有時表頭的線照留 */}
+          <div className="flex flex-col [&>div:last-child:not(:first-child)]:border-b-0">
             <div className={`${cols} pb-2 border-b border-gray-mid text-2xs text-gray-light`}>
               <span>{t('Equipment', '設備')}</span>
               <span className="text-center">{t('Available', '可借')}</span>
@@ -424,8 +425,6 @@ const ModifyOrderDialog: React.FC<Props> = ({
         {shiftFor && shiftPairs[shiftFor] && (() => {
           const p = shiftPairs[shiftFor]
           const name = shiftBaseName(itemName(p.noon, equipmentData[p.noon]?.name ?? ''))
-          const deposit = bundles.find(b => b.items.length === 2 && b.items.every(c => c.equipmentId === p.noon || c.equipmentId === p.evening))?.deposit
-            ?? Math.max(equipmentData[p.noon]?.deposit ?? 0, equipmentData[p.evening]?.deposit ?? 0)
           return (
             <ShiftDialog
               title={`${name}：選擇時段`}
@@ -433,7 +432,6 @@ const ModifyOrderDialog: React.FC<Props> = ({
               days={orderDays}
               stateOf={(s, d) => slotState(s === 'noon' ? p.noon : p.evening, s, d)}
               initial={{ noon: rows.find(r => r.id === p.noon)?.days ?? [], evening: rows.find(r => r.id === p.evening)?.days ?? [] }}
-              deposit={deposit}
               confirmText="OK"
               confirmTextZh="確定"
               onConfirm={confirmShift}

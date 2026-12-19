@@ -137,6 +137,12 @@ export function useSiteSections(page: SectionPage): SiteSection[] {
   return useMemo(() => (rows?.[page] ?? DEFAULT_SECTIONS[page]).map(resolveSection), [rows, page])
 }
 
+/** 開站就先把兩張表抓進快取（App 呼叫，2026-12-18 Bernard）：打開 ⓘ 使用教學／系學會／關於時文字已經在手上，不先出內建的再閃成後台改過的 */
+export function prefetchSiteText() {
+  void fetchSiteContent()
+  void fetchSiteSections()
+}
+
 /** 清單頁「完整使用說明」連結：使用教學第一個「連結」積木的網址 */
 export function useGuideDocUrl(): string {
   return useSiteSections('guide').flatMap(s => s.blocks).find(b => b.kind === 'link')?.url ?? ''

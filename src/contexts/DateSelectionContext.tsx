@@ -6,8 +6,10 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react'
 import type { BookingType } from '../types/equipment'
 import { readCart } from '../components/cart/cartHelpers'
-import { minEndDate, minStartDate } from '../utils/timeUtils'
+import { minEndDate, minStartDate, toDateKey } from '../utils/timeUtils'
 import { fetchClosedDates } from '../services/ordersService'
+import { loadEquipmentAvailability } from '../services/equipmentService'
+import { loadSpaceAvailability } from '../services/spaceService'
 
 interface DateRange {
   startDate: Date | null
@@ -224,6 +226,21 @@ export const DateSelectionProvider: React.FC<{ children: ReactNode }> = ({ child
     setSpaceDatesState(loadFromStorage(STORAGE_KEY_SPACE, 'space'))
     void fetchClosedDates()
   }, [])
+
+  // 設備日期一有（開站讀到、選了、跟著購物車換了）就先抓那段的佔用（2026-12-18 Bernard）：點進設備頁時已經在手上，直接畫真的狀態
+  const eqRange = equipmentDates.bookingType === 'little' ? equipmentDates.littleDates : equipmentDates.massDates
+  const eqStart = eqRange.startDate ? toDateKey(eqRange.startDate) : null
+  const eqEnd = eqRange.endDate ? toDateKey(eqRange.endDate) : null
+  useEffect(() => {
+    if (eqStart && eqEnd) loadEquipmentAvailability(eqStart, eqEnd).catch(() => {}) // 失敗由設備頁自己再抓、自己報
+  }, [eqStart, eqEnd])
+  // 空間同一套（地圖、教室；spaceService.loadSpaceAvailability）
+  const spRange = spaceDates.bookingType === 'little' ? spaceDates.littleDates : spaceDates.massDates
+  const spStart = spRange.startDate ? toDateKey(spRange.startDate) : null
+  const spEnd = spRange.endDate ? toDateKey(spRange.endDate) : null
+  useEffect(() => {
+    if (spStart && spEnd) loadSpaceAvailability(spStart, spEnd).catch(() => {})
+  }, [spStart, spEnd])
 
   // 定期檢查過期和起租日調整（每分鐘）
   useEffect(() => {

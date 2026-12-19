@@ -21,8 +21,6 @@ interface ShiftDialogProps {
   days: string[] // 租借區間的每一天 'YYYY-MM-DD'
   stateOf: (shift: Shift, day: string) => SlotState
   initial: Record<Shift, string[]> // 清單裡已經選的
-  // ponytail: 沒用到了（2026-12-04 Bernard 拿掉說明裡的押金那句）；ModifyOrderDialog 還在傳，那邊改完一起刪
-  deposit?: number
   confirmText?: string   // 確認鈕的字：預設「加入清單」（設備頁）；修改訂單用「確定」
   confirmTextZh?: string
   onConfirm: (picked: Record<Shift, string[]>) => void
@@ -77,7 +75,8 @@ const ShiftDialog: React.FC<ShiftDialogProps> = ({ title, titleEn, days, stateOf
           </button>
         )}
       </div>
-      <div className="mt-3 max-h-[45dvh] overflow-y-auto pr-2 custom-scrollbar space-y-2">
+      {/* 照樣能捲、不畫捲軸（捲軸只給文字，卡片／清單不畫，2026-12-18 Bernard）：格子右緣對齊確認鈕 */}
+      <div className="mt-3 max-h-[45dvh] overflow-y-auto space-y-2">
         {days.map(d => {
           const date = fromDateKey(d)
           return (

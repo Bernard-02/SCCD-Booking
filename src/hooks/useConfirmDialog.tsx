@@ -13,8 +13,6 @@ interface ConfirmOptions {
   messageEn?: string
   confirmText?: string
   confirmTextZh?: string
-  cancelText?: string
-  cancelTextZh?: string
   variant?: 'default' | 'danger'
 }
 
@@ -52,8 +50,6 @@ export const useConfirmDialog = () => {
       messageEn={options.messageEn}
       confirmText={options.confirmText}
       confirmTextZh={options.confirmTextZh}
-      cancelText={options.cancelText}
-      cancelTextZh={options.cancelTextZh}
       variant={options.variant}
       onConfirm={() => close(true)}
       onCancel={() => close(false)}

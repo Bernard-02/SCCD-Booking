@@ -6,6 +6,21 @@
 import React, { useEffect, useState } from 'react'
 import { BTN, TAP } from './btn'
 
+/**
+ * 開頭／結尾的全形標點只有半邊有字，另外半邊是空白：「已刪除「…」」右邊看起來多空 7px、字偏左（2026-12-18 量過）。
+ * 只把頭尾那一個字換成半形寬（字型的 halt），句子中間的標點照舊全形，不然讀起來太擠
+ */
+const OPEN_PUNCT = '「『（〔【《〈'
+const CLOSE_PUNCT = '」』）〕】》〉。，、；：！？'
+const halt = (ch: string) => <span style={{ fontFeatureSettings: '"halt"' }}>{ch}</span>
+export const trimPunct = (text: string): React.ReactNode => {
+  const head = text && OPEN_PUNCT.includes(text[0]) ? text[0] : ''
+  const rest = text.slice(head.length)
+  const tail = rest && CLOSE_PUNCT.includes(rest[rest.length - 1]) ? rest[rest.length - 1] : ''
+  if (!head && !tail) return text
+  return <>{head && halt(head)}{rest.slice(0, rest.length - tail.length)}{tail && halt(tail)}</>
+}
+
 interface ToastProps {
   message: string
   onClose: () => void
@@ -35,7 +50,7 @@ const Toast: React.FC<ToastProps> = ({ message, onClose, duration = 3000, type =
   // role：讀屏會唸出來（錯誤用 alert 立刻插話，其餘 status 等目前的話唸完）
   return (
     <div role={type === 'error' ? 'alert' : 'status'} className={`toast ${show ? 'show' : ''} ${type === 'error' ? 'error' : ''} ${undo ? 'flex items-center gap-4' : ''}`}>
-      <p>{message}</p>
+      <p>{trimPunct(message)}</p>
       {undo && (
         <button
           type="button"

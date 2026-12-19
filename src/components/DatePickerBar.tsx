@@ -32,9 +32,14 @@ import { useBundles } from '../services/equipmentService'
 import { calcBundles } from '../utils/bundleUtils'
 import { useMedia } from '../hooks/useIsMobile'
 import { useEnterConfirm } from '../hooks/useEnterConfirm'
+import { usePopExit } from '../hooks/useDialogExit'
 
 // 白底黑字的主要動作鈕（同清單頁的送出）
 const CTA = `w-full h-12 flex items-center justify-center rounded-lg text-sm whitespace-nowrap bg-white text-black ${BTN}`
+
+// 未歸還的訂單（見元件裡的 openOrders）；上次查到的留在模組層，依學號分開，換帳號不會拿到上一個人的
+type OpenOrder = { rentalNumber: string; startDate: string; endDate: string; isEquip: boolean; isMass: boolean; modifiable: boolean }
+let openOrdersCache: { studentId: string; rows: OpenOrder[] } | null = null
 
 interface DatePickerBarProps {
   type: 'equipment' | 'space'
@@ -53,6 +58,7 @@ const DatePickerBar: React.FC<DatePickerBarProps> = ({ type }) => {
     endDate: Date | null
   }>({ startDate: null, endDate: null })
   const [showExistingDates, setShowExistingDates] = useState(false)
+  const existingExit = usePopExit() // 已選日期收起時縮回去
   // 已選日期中過期的時段：點擊後直接開啟日期編輯對話框
   const [editingExpired, setEditingExpired] = useState<{
     startDate: string
@@ -142,18 +148,17 @@ const DatePickerBar: React.FC<DatePickerBarProps> = ({ type }) => {
   const periodText = (s: string, e: string) => `${formatDateFull(s)} – ${formatDateFull(e)}`
 
   // 未歸還的訂單（待繳押金／租借中／逾期）：設備、空間各要等上一張歸還才能再借，小量與大量、個人與團體不能並存（系秘也受限）；
-  // 進頁面查一次，查不到就不擋——送單時 submit_orders 仍會擋
-  const [openOrders, setOpenOrders] = useState<
-    { rentalNumber: string; startDate: string; endDate: string; isEquip: boolean; isMass: boolean; modifiable: boolean }[]
-  >([])
-  const loggedIn = !!currentUser
+  // 進頁面查一次，查不到就不擋——送單時 submit_orders 仍會擋。
+  // 上次查到的先拿來用、背景再查（openOrdersCache）：不然每次進頁面，查到之前日期列會先照購物車畫一次再清掉＝閃一下（2026-12-14 Bernard）
+  const [openOrders, setOpenOrders] = useState<OpenOrder[]>(() =>
+    openOrdersCache && openOrdersCache.studentId === currentUser?.studentId ? openOrdersCache.rows : [])
   useEffect(() => {
-    if (!loggedIn) { setOpenOrders([]); return }
+    if (!currentUser) { setOpenOrders([]); return }
+    const sid = currentUser.studentId
     let alive = true
     fetchMyOrders()
       .then(rows => {
-        if (!alive) return
-        setOpenOrders(rows
+        const open: OpenOrder[] = rows
           .filter(o => o.status === 'pending' || o.status === 'in-progress' || o.status === 'overdue')
           .map(o => ({
             rentalNumber: o.rental_number,
@@ -163,11 +168,14 @@ const DatePickerBar: React.FC<DatePickerBarProps> = ({ type }) => {
             isMass: o.booking_type !== 'little',
             // 設備單（小量／大量）待繳押金／已繳待取件／租借中 → 可直接改原單加設備（情境 3）
             modifiable: o.order_items.some(i => i.item_type === 'equipment') && o.status !== 'overdue'
-          })))
+          }))
+        openOrdersCache = { studentId: sid, rows: open }
+        if (alive) setOpenOrders(open)
       })
       .catch(() => {})
     return () => { alive = false }
-  }, [loggedIn])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser?.studentId])
   const openOrder = openOrders.find(o => o.isEquip === (type === 'equipment'))
   // 同類別有未歸還單時，之前存下的日期也不能用（例：選完日期後學會才幫忙建單、或換了帳號）：直接清掉，
   // 不然日期列看起來能用、東西也加得進清單，到送單才被 submit_orders 擋
@@ -380,12 +388,12 @@ const DatePickerBar: React.FC<DatePickerBarProps> = ({ type }) => {
   const hasAnyDate = startDate !== null
   const isResetEnabled = hasAnyDate && !cartOrder // 日期跟著購物車裡的單時，重置也清不掉
 
-  // 計算樣式（簡化條件邏輯）
+  // 計算樣式（簡化條件邏輯）。沒選的 hover＝圈和字變白（2026-12-14 Bernard，原本整顆 50%；按鈕上有 group/radio）
   const getButtonStyles = (isActive: boolean) => {
     return {
-      radio: isActive ? 'border-white' : 'border-gray-light',
+      radio: isActive ? 'border-white' : 'border-gray-light group-hover/radio:border-white',
       dot: 'bg-white',
-      text: isActive ? 'text-white' : 'text-gray-light'
+      text: isActive ? 'text-white' : 'text-gray-light group-hover/radio:text-white'
     }
   }
 
@@ -531,7 +539,7 @@ const DatePickerBar: React.FC<DatePickerBarProps> = ({ type }) => {
     <div className="flex items-center gap-8 max-md:gap-4 flex-shrink-0">
       <button
         onClick={() => handleBookingTypeChange('little')}
-        className={`flex items-center gap-2 max-lg:h-11 ${bookingType === 'little' ? 'cursor-pointer' : BTN}`}
+        className="group/radio flex items-center gap-2 max-lg:h-11 cursor-pointer"
       >
         <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center flex-shrink-0 ${littleStyles.radio}`}>
           {bookingType === 'little' && (
@@ -543,7 +551,7 @@ const DatePickerBar: React.FC<DatePickerBarProps> = ({ type }) => {
 
       <button
         onClick={() => handleBookingTypeChange(type === 'space' ? 'mass-group' : 'mass-personal')}
-        className={`flex items-center gap-2 max-lg:h-11 ${isMass ? 'cursor-pointer' : BTN}`}
+        className="group/radio flex items-center gap-2 max-lg:h-11 cursor-pointer"
       >
         <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center flex-shrink-0 ${massStyles.radio}`}>
           {(isMass) && (
@@ -569,7 +577,7 @@ const DatePickerBar: React.FC<DatePickerBarProps> = ({ type }) => {
 
   // 已選日期的彈出視窗：桌機在按鈕上方；lg 以下掛在日期列最外層（展開的那塊有 overflow-hidden 會裁掉），整列的上方靠右
   const existingPopup = showExistingDates && existingCartDates.length > 0 && (
-    <div className="existing-dates-popup absolute bottom-full right-0 mb-8 max-lg:right-[var(--gutter)] max-lg:mb-2 bg-gray-darker border-[1.5px] border-gray-mid rounded-2xl min-w-[min(360px,calc(100vw-3rem))] max-h-[400px] overflow-y-auto z-[100]">
+    <div ref={existingExit} className="existing-dates-popup pop-in origin-bottom-right absolute bottom-full right-0 mb-8 max-lg:right-[var(--gutter)] max-lg:mb-2 bg-gray-darker border-[1.5px] border-gray-mid rounded-2xl min-w-[min(360px,calc(100vw-3rem))] max-h-[400px] overflow-y-auto z-[100]">
       {/* 標題＋右邊 X 關閉（24px 的鈕，跟下面選中的勾圈同寬、同一條右緣） */}
       <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-gray-mid">
         <span className="text-sm text-white">{t('Existing Cart Dates', '購物車已選日期')}</span>
@@ -605,7 +613,8 @@ const DatePickerBar: React.FC<DatePickerBarProps> = ({ type }) => {
               aria-current={isCurrentSelection || undefined}
               className={`existing-date-item flex items-center gap-3 text-left py-3 px-4 ${
                 index !== 0 ? 'border-t border-gray-mid' : ''
-              } ${isCurrentSelection ? 'bg-white cursor-pointer' : BTN}`}
+              } ${isCurrentSelection ? 'bg-white cursor-pointer' : 'cursor-pointer enabled:hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-20'}`}
+              /* hover＝灰底，同通知面板的一則（2026-12-08 Bernard，原本整顆 50%） */
             >
               <div className="flex-1 min-w-0">
               {/* 日期範圍 + 數量 */}
@@ -811,51 +820,54 @@ const DatePickerBar: React.FC<DatePickerBarProps> = ({ type }) => {
         <div className="w-[20%] flex-shrink-0"></div>
 
         {/* 右側內容區域：80% */}
-        {/* @container ＋ 欄寬不足時縮日期字級與間距（不能用 overflow-x 捲動——會把 Exist Cart 彈出視窗一起裁掉）；
-            flex-wrap 為更窄時的最後防線 */}
-        <div className="w-[80%] @container flex flex-wrap items-center justify-between gap-y-2 overflow-visible">
-          {/* 左邊群組：租借類型選擇、起租日、歸還日 */}
-          <div className="flex flex-wrap items-center gap-6 gap-y-2">
-            {typeRadios}
+        {/* @container ＋ 欄寬不足時縮日期字級與間距（不能用 overflow-x 捲動——會把 Exist Cart 彈出視窗一起裁掉）。
+            欄寬 < 1140 日期字縮一級（有「已過期」時一行要 1134）；再窄（欄寬 < 950，視窗大約 1270 以下）排成三欄（2026-12-18 Bernard：原本擠成兩行、按鈕掉到第二行）：
+            左 類型上下排、中 日期置中、右 兩顆按鈕上下排靠左 */}
+        <div className="w-[80%] @container overflow-visible">
+          <div className="flex items-center gap-12 @max-[1140px]:gap-8 @max-[950px]:gap-6">
+            {/* 租借類型；窄的時候上下排 */}
+            <div className="flex-shrink-0 @max-[950px]:[&>div]:flex-col @max-[950px]:[&>div]:items-start @max-[950px]:[&>div]:gap-3">
+              {typeRadios}
+            </div>
 
-            {/* 起租日 + 歸還日 */}
-            <div className="flex items-center gap-10 @max-[1040px]:gap-6 flex-shrink-0 ml-6 @max-[1040px]:ml-2">
+            {/* 起租日 + 歸還日；窄的時候在中間那一欄置中 */}
+            <div className="flex items-center gap-10 @max-[1140px]:gap-6 flex-shrink-0 @max-[950px]:flex-1 @max-[950px]:justify-center">
               {/* 起租日 - 可點擊開啟日曆 */}
               <div
-                className="flex items-center gap-8 @max-[1040px]:gap-3 flex-shrink-0 cursor-pointer hover:opacity-50"
+                className="flex items-center gap-8 @max-[1140px]:gap-3 flex-shrink-0 cursor-pointer hover:opacity-50"
                 onClick={handleStartDateClick}
               >
                 <span className="text-xs text-gray-light leading-tight">{t('Start Date', '起租日')}</span>
-                <span className={`text-2xl @max-[1040px]:text-xl font-english font-normal ${cartExpired ? 'text-yellow' : 'text-white'}`}>
+                <span className={`text-2xl @max-[1140px]:text-xl font-english font-normal ${cartExpired ? 'text-yellow' : 'text-white'}`}>
                   {formatDate(startDate)}
                 </span>
               </div>
 
               {/* 歸還日 */}
-              <div className="flex items-center gap-8 @max-[1040px]:gap-3 flex-shrink-0">
+              <div className="flex items-center gap-8 @max-[1140px]:gap-3 flex-shrink-0">
                 <span className="text-xs text-gray-light leading-tight">{t('End Date', '歸還日')}</span>
-                <span className={`text-2xl @max-[1040px]:text-xl font-english font-normal ${cartExpired ? 'text-yellow' : 'text-white'}`}>
+                <span className={`text-2xl @max-[1140px]:text-xl font-english font-normal ${cartExpired ? 'text-yellow' : 'text-white'}`}>
                   {formatDate(endDate)}
                 </span>
                 {cartExpired && <span className={`${CHIP} bg-yellow text-black`}>{t('Expired', '已過期')}</span>}
               </div>
             </div>
-          </div>
 
-          {/* 右邊群組：操作按鈕 - Reset + Exist Cart */}
-          <div className="flex items-center gap-2 flex-shrink-0 relative ml-auto">
-            {/* 重置：icon＋文字，樣子同旁邊的「已選日期」（2026-12-04 Bernard：原本只有 icon，看不出是清掉日期） */}
-            <button
-              disabled={!isResetEnabled}
-              onClick={handleReset}
-              className={`flex items-center gap-2 pl-3 pr-4 py-2 rounded-lg text-sm whitespace-nowrap bg-gray-dark text-white ${BTN_INVERT}`}
-            >
-              <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>refresh</span>
-              {t('Reset', '重置')}
-            </button>
+            {/* 右邊群組：操作按鈕 - Reset + Exist Cart；窄的時候上下排、靠左 */}
+            <div className="flex items-center gap-2 flex-shrink-0 relative ml-auto @max-[950px]:ml-0 @max-[950px]:flex-col @max-[950px]:items-start">
+              {/* 重置：icon＋文字，樣子同旁邊的「已選日期」（2026-12-04 Bernard：原本只有 icon，看不出是清掉日期） */}
+              <button
+                disabled={!isResetEnabled}
+                onClick={handleReset}
+                className={`flex items-center gap-2 pl-3 pr-4 py-2 rounded-lg text-sm whitespace-nowrap bg-gray-dark text-white ${BTN_INVERT}`}
+              >
+                <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>refresh</span>
+                {t('Reset', '重置')}
+              </button>
 
-            {existingBtn}
-            {existingPopup}
+              {existingBtn}
+              {existingPopup}
+            </div>
           </div>
         </div>
       </div>
