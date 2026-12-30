@@ -3,13 +3,14 @@
  * 對應原本的 equipment.html
  */
 
-import { BTN_INVERT, legendFilterCls } from '@/components/common/btn'
+import { legendFilterCls } from '@/components/common/btn'
 import React, { useState, useEffect } from 'react'
 import { useLocation } from 'react-router-dom'
 import Header from '../components/layouts/Header'
 import { FilterMenu, SearchBox } from '../components/admin/adminUi'
 import BackButton from '../components/common/BackButton'
 import { navItemCls } from '../components/common/navItem'
+import PillSwitch from '../components/common/PillSwitch'
 import Footer from '../components/layouts/Footer'
 import EquipmentGrid from '../components/equipment/EquipmentGrid'
 import EquipmentStatus from '../components/equipment/EquipmentStatus'
@@ -97,7 +98,7 @@ const EquipmentPage: React.FC = () => {
             <ViewToggle view={view} onChange={setView} />
           </div>
         </div>
-        <div className="container flex flex-1 gap-6 overflow-hidden items-stretch max-lg:flex-col">
+        <div className="container flex flex-1 gap-6 overflow-hidden items-stretch max-lg:flex-col max-lg:-mt-1 max-lg:pt-1">
           {/* 左側欄位：20% */}
           {/* lg 以下 overflow-visible：分類那一排要伸進 container 的左右邊距（見下面 nav） */}
           <div className="w-[20%] max-lg:w-full flex-shrink-0 flex flex-col overflow-hidden max-lg:overflow-visible">
@@ -128,7 +129,7 @@ const EquipmentPage: React.FC = () => {
 
             {/* 下方區塊：分類 Filter + 單件｜組合 + Legend。視窗矮（筆電扣掉瀏覽器工具列常只剩 650 高）放不下時只有分類自己捲、不畫捲軸，
                 單件｜組合固定在分類下面、圖例固定在左下角（2026-12-18 Bernard；原本整塊一起捲、畫白色捲軸，圖例會被捲走） */}
-            <div className="flex-1 min-h-0 flex flex-col gap-6 max-lg:mt-6 max-lg:gap-0">
+            <div className="flex-1 min-h-0 flex flex-col gap-6 max-lg:mt-4 max-lg:gap-0">
               {/* 分類 Filter - 頂部：膠囊選單（同空間頁／Profile），inline-flex＝各項同寬。桌機放不下時這塊縮、裡面捲（min-h-0）。
                   lg 以下橫排、左右捲：負邊距伸到螢幕邊（不被 container 的左右邊距切掉），padding 讓第一顆仍對齊內容；
                   點了的那顆捲到畫面中間（桌機直排本來就看得到，不會動） */}
@@ -140,9 +141,9 @@ const EquipmentPage: React.FC = () => {
                       setSelectedCategory(category.zh)
                       e.currentTarget.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' })
                     }}
-                    className={`${navItemCls(selectedCategory === category.zh)} max-lg:shrink-0 max-lg:whitespace-nowrap`}
+                    className={`${navItemCls(selectedCategory === category.zh)} max-lg:h-9 max-lg:shrink-0 max-lg:whitespace-nowrap ${selectedCategory === category.zh ? '' : 'max-lg:font-normal'}`}
                   >
-                    <span className="material-symbols-outlined flex-shrink-0" style={{ fontSize: '20px' }}>
+                    <span className="material-symbols-outlined flex-shrink-0 max-lg:!text-[16px]" style={{ fontSize: '20px' }}>
                       {category.icon}
                     </span>
                     <span>{t(category.en, category.zh)}</span>
@@ -150,25 +151,15 @@ const EquipmentPage: React.FC = () => {
                 ))}
               </nav>
 
-              {/* 單件｜組合（分類下面，2026-12-03 Bernard，參考圖是一顆開關）：灰底的全圓膠囊，裡面一顆白色圓鈕滑到選中的那半邊（transform 動畫，非 hover 可以有）；
-                  白鈕四周只露 4px 灰邊，兩半同寬（w-16）。整顆 36px＝工具鈕高（Bernard：不用太大）。全圓角本身就同心：外 18px − 4px＝裡面 14px。
-                  沒選中的那半 hover＝選中的樣子（白底黑字）。lg 以下排在分類膠囊與清單之間 */}
+              {/* 單件｜組合（分類下面，2026-12-03 Bernard）；lg 以下排在分類膠囊與清單之間 */}
               {view === 'list' && (
-                <div role="radiogroup" aria-label={t('Show', '顯示')} className="relative flex-shrink-0 self-start grid grid-cols-2 p-1 rounded-full bg-gray-dark max-lg:mt-6">
-                  <span aria-hidden="true" className={`absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-full bg-white transition-transform duration-200 ease-out ${bundleMode ? 'translate-x-full' : ''}`} />
-                  {([[false, 'Single', '單件'], [true, 'Sets', '組合']] as const).map(([v, en, zh]) => (
-                    <button
-                      key={zh}
-                      type="button"
-                      role="radio"
-                      aria-checked={bundleMode === v}
-                      onClick={() => setBundleMode(v)}
-                      className={`relative w-16 h-7 rounded-full text-sm leading-none whitespace-nowrap ${bundleMode === v ? 'text-black cursor-pointer' : `text-white ${BTN_INVERT}`}`}
-                    >
-                      {t(en, zh)}
-                    </button>
-                  ))}
-                </div>
+                <PillSwitch
+                  label={t('Show', '顯示')}
+                  options={[t('Single', '單件'), t('Sets', '組合')]}
+                  second={bundleMode}
+                  onChange={setBundleMode}
+                  className="max-lg:mt-4"
+                />
               )}
 
               {/* 狀態篩選 Legend - 底部（只有清單有；現況的圖例在它自己上方）。lg 以下收進搜尋列的篩選鈕。

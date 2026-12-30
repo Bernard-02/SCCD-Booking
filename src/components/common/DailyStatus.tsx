@@ -12,6 +12,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { BTN_INVERT, BTN_TOOL, CHIP, CHIP_SM } from '@/components/common/btn'
+import { useAutoRefresh } from '../../hooks/useAutoRefresh'
 import { fetchNextBreak, fetchSpaceBookings, type SpaceBooking } from '../../services/spaceService'
 import { dayKeysBetween, fromDateKey, toDateKey } from '../../utils/timeUtils'
 import { useT } from '../../stores/langStore'
@@ -102,16 +103,18 @@ const DailyStatus: React.FC<{ rows: StatusRow[] }> = ({ rows }) => {
   // null＝還在讀（手上沒有今天的那份）
   const [data, setData] = useState<StatusData | null>(() => (cache?.today === today ? cache : null))
   const [failed, setFailed] = useState(false)
+  const [tick, setTick] = useState(0)
+  useAutoRefresh(() => setTick(n => n + 1))
   const range = data?.range ?? null
   const bookings = data?.bookings ?? null // 空間 id → 每一筆借用
 
   useEffect(() => {
     let alive = true
     loadSpaceStatus(today)
-      .then(d => { if (alive) setData(d) })
-      .catch(err => { console.error('讀取現況失敗:', err); if (alive && !cache) setFailed(true) }) // 手上有舊的就繼續畫舊的
+      .then(d => { if (alive) { setData(d); setFailed(false) } })
+      .catch(err => { console.error('讀取現況失敗:', err); if (alive) { cache = null; setData(null); setFailed(true) } })
     return () => { alive = false }
-  }, [today])
+  }, [today, tick])
 
   const days = useMemo(() => (range ? dayKeysBetween(fromDateKey(today), fromDateKey(range.end)) : []), [today, range])
   // 編號區左邊多一欄區域（同一區併成一格，2026-12-01 Bernard），名稱欄只放編號所以窄；教室沒有區域欄、名稱長所以寬。

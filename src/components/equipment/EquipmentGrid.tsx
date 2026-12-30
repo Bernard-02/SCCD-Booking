@@ -2,13 +2,16 @@
  * 設備列表組件
  * 以列表形式顯示設備：容器夠寬是表格（一列直接選數量、加入清單）；
  * 容器窄（card: 變體，手機）是卡片——只列狀態、圖片、名稱、分類、押金、總數量，
- * 點卡片（或右邊的加入鈕）從下往上滑出明細面板，在那裡看其餘欄位、選數量、加入清單（2026-11-19）。
+ * 右邊的加入鈕直接加 1 件；點列的其他地方＝整頁從右邊推進來的明細，在那裡看其餘欄位、選數量再加入（2026-12-29 Bernard）。
  */
 
-import { BTN, BTN_OUTLINE, CHIP, STEP_BOX, TAP, TIP, TIP_HIDDEN } from '@/components/common/btn'
+import { BTN, STEP_BOX, TAP, TIP, TIP_HIDDEN } from '@/components/common/btn'
+import StepIcon from '@/components/common/StepIcon'
 import Collapse from '../common/Collapse'
+import DetailPage, { useDetailPage } from '../common/DetailPage'
 import ImageLightbox from '../common/ImageLightbox'
 import React, { useState, useEffect, useMemo, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { cartGroupKey, EQUIPMENT_CATEGORIES, type CartItem, type Equipment } from '../../types/equipment'
 import { calcBundles, SHIFT_RE, shiftBaseName, type Bundle } from '../../utils/bundleUtils'
@@ -17,13 +20,12 @@ import { useBookmarkStore } from '../../stores/bookmarkStore'
 import { useCart, loginPath, takePendingSelection } from '../../hooks/useCart'
 import { useDateSelection } from '../../contexts/DateSelectionContext'
 import { useAuth } from '../../contexts/AuthContext'
-import { useEquipmentData, useItemName, cachedEquipmentAvailability, loadEquipmentAvailability } from '../../services/equipmentService'
-import type { ReservedInfo } from '../../services/equipmentService'
+import { useEquipmentData, useItemName, loadEquipmentData } from '../../services/equipmentService'
+import { useEquipmentStock } from '../../hooks/useEquipmentStock'
 import { fetchClosedDates } from '../../services/ordersService'
-import { toDateKey, rescheduleCategory } from '../cart/cartHelpers'
-import { dayKeysBetween, fromDateKey, shiftClosed, shiftPassed } from '../../utils/timeUtils'
+import { toDateKey, rescheduleCategory, reservedFor, readCart } from '../cart/cartHelpers'
+import { contiguousRuns, dayKeysBetween, fromDateKey, shiftClosed, shiftPassed } from '../../utils/timeUtils'
 import PartialDialog from '../common/PartialDialog'
-import BottomSheet from '../common/BottomSheet'
 import ShiftDialog, { type Shift, type SlotState } from './ShiftDialog'
 import Toast from '../common/Toast'
 import { useT } from '../../stores/langStore'
@@ -43,17 +45,24 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
   const itemName = useItemName()
   // 第一次出現才一列一列浮上來；清單／現況切回來（這個元件會重新掛上）不重播（2026-12-18 Bernard）
   const [staggerCls, staggerEvents] = useStaggerOnce('equipment-list')
-  const [equipment, setEquipment] = useState<Equipment[]>([])
   // 數量允許暫存空字串：使用者可先清空再輸入，失焦時若無有效值會回到 1
   // 訪客被導去登入前的選取（數量），回來後還原；add＝當時按加入清單的那一列（設備或組合），登入回來自動加進去
   const [pending] = useState(() => takePendingSelection<{ quantities: Record<string, number | ''>; add?: string }>('equipment'))
   const autoAdd = useRef(pending?.add)
-  const [quantities, setQuantities] = useState<Record<string, number | ''>>({})
-  // 卡片模式的明細面板：sheetId＝面板裡的那一列（設備或組合），關掉後留著，滑下去的過程內容才不會先消失
-  const [sheetId, setSheetId] = useState<string | null>(null)
-  const [sheetOpen, setSheetOpen] = useState(false)
+  const [quantities, setQuantities] = useState<Record<string, number | ''>>(() => pending?.quantities ?? {})
   const [toastMessage, setToastMessage] = useState<string | null>(null)
   const [toastType, setToastType] = useState<'success' | 'error'>('success')
+  const [availabilityAnchor, setAvailabilityAnchor] = useState<DOMRect | null>(null)
+  useEffect(() => {
+    if (!availabilityAnchor) return
+    const dismiss = () => setAvailabilityAnchor(null)
+    window.addEventListener('scroll', dismiss, true)
+    window.addEventListener('resize', dismiss)
+    return () => {
+      window.removeEventListener('scroll', dismiss, true)
+      window.removeEventListener('resize', dismiss)
+    }
+  }, [availabilityAnchor])
 
   // 統一 toast 入口：錯誤紅底、成功白底
   const showToast = (message: string, type: 'success' | 'error' = 'success') => {
@@ -65,6 +74,14 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
   // 使用認證 hook
   const { isAuthenticated } = useAuth()
   const navigate = useNavigate()
+
+  // 卡片模式的明細頁。收起來時：數量回到 1（卡片上看不到數量，直接加入時才不會多加），疊在上面的視窗一起關（手機返回手勢）
+  const detail = useDetailPage(id => {
+    setQuantities(prev => ({ ...prev, [id]: 1 }))
+    setBundleOffer(null)
+    setPartialItem(null)
+    setShiftItem(null)
+  })
 
   // 使用 bookmark store
   const bookmarkStore = useBookmarkStore()
@@ -90,38 +107,17 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
 
   const startKey = equipmentDates.startDate ? toDateKey(equipmentDates.startDate) : null
   const endKey = equipmentDates.endDate ? toDateKey(equipmentDates.endDate) : null
-  // 這段日期手上已經有的佔用（equipmentService 留在記憶體的那份）：有就第一個畫面直接畫真的狀態，背景再抓新的
-  const cachedAvail = startKey && endKey ? cachedEquipmentAvailability(startKey, endKey) : undefined
-
-  // 該時段各設備的真實佔用量（來自生效訂單）
-  const [reservedMap, setReservedMap] = useState<Record<string, ReservedInfo>>(() => cachedAvail?.reserved ?? {})
-  // 逐日佔用（部分時段可借用，supabase/partial-availability.sql）；RPC 不在時為 null → 退回整段判定
-  const [dailyMap, setDailyMap] = useState<Record<string, Record<string, number>> | null>(() => cachedAvail?.daily ?? null)
+  const { data: stock, refresh, failed: stockFailed, loading } = useEquipmentStock(startKey, endKey)
+  const reservedMap = stock?.reserved ?? {}
+  const dailyMap = stock?.daily ?? null
+  const [checking, setChecking] = useState(false)
+  const checkingRef = useRef(false)
+  const blocked = stockFailed || loading || checking
+  const failureText = t('Stock unavailable. Refresh the page or retry.', '無法讀取庫存，請重新整理頁面或重試。')
   // 正在開選段 popup 的設備
   const [partialItem, setPartialItem] = useState<Equipment | null>(null)
   // 正在開選時段 popup 的分時段設備（午班那個，卡片的代表）
   const [shiftItem, setShiftItem] = useState<Equipment | null>(null)
-  // 目前區間的佔用查完了沒（登入回來自動加入要等它，不然會用「沒人借」去判斷；清單也等它才畫，見 ready）
-  const [availLoaded, setAvailLoaded] = useState(!!cachedAvail)
-
-  useEffect(() => {
-    if (!startKey || !endKey) {
-      setAvailLoaded(false)
-      setReservedMap({})
-      setDailyMap(null)
-      return
-    }
-    const hit = cachedEquipmentAvailability(startKey, endKey)
-    if (hit) { setReservedMap(hit.reserved); setDailyMap(hit.daily) }
-    setAvailLoaded(!!hit)
-    let mounted = true
-    loadEquipmentAvailability(startKey, endKey)
-      .then(v => { if (mounted) { setReservedMap(v.reserved); setDailyMap(v.daily) } })
-      .catch(err => console.error('讀取設備佔用失敗:', err))
-      .finally(() => { if (mounted) setAvailLoaded(true) })
-    return () => { mounted = false }
-  }, [startKey, endKey])
-
   // 分時段的設備（雷切機）只能在營業時間用：那一班沒開的日子（週六日、公休整天、只休那一班）借不到——
   // 選時段的視窗裡那一格不能點（slotState）；送單時 server 再擋一次（submit_orders）。
   // 沒成對的分時段設備（只有午班或只有晚班）沒有選時段的視窗，照一般設備整段借，沒開的日子當成那天被借走
@@ -133,12 +129,14 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
   }
 
   // 可借數量 = 在庫 − 該時段生效訂單佔用 − 購物車內已加入數量
-  const getAvailableQuantity = (id: string): number => {
+  const remainingStock = (id: string, releaseHolds: boolean): number => {
     if (rangeDays.some(d => shiftOff(id, d))) return 0
     const stock = equipmentData[id]?.originalQuantity ?? 0
-    const reserved = reservedMap[id]?.reserved ?? 0
-    return Math.max(0, stock - reserved - getCartQuantity(id))
+    const { reserved = 0, onHold = 0 } = reservedMap[id] ?? {}
+    return Math.max(0, stock - reserved + (releaseHolds ? onHold : 0) - getCartQuantity(id))
   }
+  const getAvailableQuantity = (id: string) => remainingStock(id, false)
+  const afterRelease = (id: string) => remainingStock(id, true)
 
   // 區間內每一天的 key；逐日可借量＝在庫 − 當天佔用 − 購物車內已加入（部分時段可借用）
   const rangeDays = useMemo(() => (startKey && endKey ? dayKeysBetween(fromDateKey(startKey), fromDateKey(endKey)) : []), [startKey, endKey])
@@ -167,18 +165,7 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
   // 設備數據（來自 Supabase，模組層快取）
   const equipmentData = useEquipmentData()
 
-  // 載入設備數據
-  useEffect(() => {
-    const equipmentArray = Object.values(equipmentData)
-    setEquipment(equipmentArray)
-
-    // 初始化數量為 1
-    const initialQuantities: Record<string, number> = {}
-    equipmentArray.forEach(item => {
-      initialQuantities[item.id] = 1
-    })
-    setQuantities({ ...initialQuantities, ...pending?.quantities })
-  }, [equipmentData])
+  const equipment = useMemo(() => Object.values(equipmentData), [equipmentData])
 
   // ---- 分時段的設備（雷切機：只能在營業時間用，借午班、晚班或兩班都借；2026-11-14 學會）----
   // 後台建兩個設備「XX（午班）」「XX（晚班）」，庫存與佔用各算各的（同一天午班、晚班可以不同人借）；
@@ -258,8 +245,10 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
   }
 
   // 增加數量
-  const incrementQuantity = (id: string) => {
+  const incrementQuantity = (item: Equipment) => {
+    const { id } = item
     const availableQty = getMaxQuantity(id)
+    if (exceedsLightLimit(item, (quantities[id] || 1) + 1)) { showToast(lightLimitText, 'error'); return }
     setQuantities(prev => ({
       ...prev,
       [id]: Math.min((prev[id] || 1) + 1, availableQty)
@@ -275,10 +264,12 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
   }
 
   // 直接輸入數量
-  const handleQuantityChange = (id: string, value: string) => {
+  const handleQuantityChange = (item: Equipment, value: string) => {
+    const { id } = item
     const availableQty = getMaxQuantity(id)
     const numValue = parseInt(value, 10)
     if (!isNaN(numValue) && numValue >= 1 && numValue <= availableQty) {
+      if (exceedsLightLimit(item, numValue)) { showToast(lightLimitText, 'error'); return }
       setQuantities(prev => ({
         ...prev,
         [id]: numValue
@@ -317,8 +308,8 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
   // ---- 設備組合 ----
   // 組合那一列（bundleRows，宣告在上面篩選邏輯之前）數量＝要再加幾組，系統自動配好零件
   // 單個加入組合內的設備、加入後還湊不成組時，彈窗問要不要整組借
-  // sets＝''：組數清空、正在打字；open＝組合卡片展開零件
-  const [bundleOffer, setBundleOffer] = useState<{ item: Equipment; quantity: number; bundle: Bundle; sets: number | ''; maxSets: number; open?: boolean } | null>(null)
+  // stock＝還借得到幾組，maxSets＝再加上小量 9 件的上限；sets＝''：組數清空、正在打字；open＝組合卡片展開零件
+  const [bundleOffer, setBundleOffer] = useState<{ item: Equipment; quantity: number; bundle: Bundle; sets: number | ''; maxSets: number; stock: number; open?: boolean } | null>(null)
   // 組合模式表格「內容」那一欄的 ⓘ：點了看一組有哪些零件（2026-12-04 Bernard：原本列在名稱下面）
   const [partsBundle, setPartsBundle] = useState<Bundle | null>(null)
   // 表格欄寬：組合模式在名稱後面多一欄「內容」，40px 同收藏欄（再寬名稱欄在 1280 的桌機會被擠到斷行）。
@@ -385,8 +376,7 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
   // 某組合在某一天還能加幾組（部分時段）
   const bundleRoomOn = (bundle: Bundle, day: string) => bundleRoom(bundle, id => dayAvail(id, day))
   // 這一列（單件或整組）在區間內哪幾天夠卡片上填的數量
-  const okDaysFor = (itemId: string): string[] => {
-    const q = quantities[itemId] || 1
+  const okDaysFor = (itemId: string, q = quantities[itemId] || 1): string[] => {
     const b = rowBundle(itemId)
     return rangeDays.filter(d => (b ? bundleRoomOn(b, d).extra : dayAvail(itemId, d)) >= q)
   }
@@ -407,17 +397,103 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
     for (const bundle of bundlesOf(item.id)) {
       const part = bundle.items.find(c => c.equipmentId === item.id)!
       const room = bundleRoom(bundle)
-      if (room.extra <= 0) continue
-      const sets = Math.min(room.extra, Math.max(1, Math.ceil(left / part.quantity)))
-      return { item, quantity, bundle, sets, maxSets: room.extra }
+      let maxSets = room.extra
+      while (maxSets > 0 && !checkLittleBookingLimit(topUpItems(bundle, room.current + maxSets)).allowed) maxSets--
+      if (maxSets <= 0) continue
+      const sets = Math.min(maxSets, Math.max(1, Math.ceil(left / part.quantity)))
+      return { item, quantity, bundle, sets, maxSets, stock: room.extra }
     }
     return null
   }
 
+  useEffect(() => {
+    if (stockFailed) {
+      setBundleOffer(null)
+      setShiftItem(null)
+      setPartialItem(null)
+    }
+  }, [stockFailed])
+
+  const findCartShortages = (items: CartItem[], catalog: typeof equipmentData, availability: NonNullable<typeof stock>) => {
+    const totals = new Map<string, { item: CartItem; requested: number }>()
+    for (const item of items) {
+      if (item.category !== 'equipment') continue
+      const total = totals.get(item.id)
+      if (total) total.requested += item.quantity
+      else totals.set(item.id, { item, requested: item.quantity })
+    }
+    return [...totals.values()].flatMap(({ item, requested }) => {
+      const { reserved, daily } = availability
+      const reservedQuantity = item.days || !daily
+        ? reservedFor(item, reserved, daily)
+        : Math.max(0, ...rangeDays
+          .filter(day => day >= item.startDate && day <= item.endDate)
+          .map(day => daily[item.id]?.[day] ?? 0))
+      const available = Math.max(0, (catalog[item.id]?.originalQuantity ?? 0) - reservedQuantity)
+      return requested > available
+        ? [{ id: item.id, name: itemName(item.id, item.name), image: catalog[item.id]?.mainImage || item.image, requested, available }]
+        : []
+    })
+  }
+
+  const fitCartToStock = (base: CartItem[], shortages: { id: string; available: number }[]) => {
+    const remaining = new Map(shortages.map(item => [item.id, item.available]))
+    return base.flatMap(item => {
+      const available = item.category === 'equipment' ? remaining.get(item.id) : undefined
+      if (available === undefined) return [item]
+      const quantity = Math.min(item.quantity, available)
+      remaining.set(item.id, available - quantity)
+      return quantity > 0 ? [{ ...item, quantity }] : []
+    })
+  }
+
+  // 一般加入只重查這次加入的設備及其原有數量。改期會影響整張設備單，因此重新驗證全部品項。
+  const verifyStock = async (items: CartItem[], base: CartItem[], adjustForDateChange = false) => {
+    if (blocked || checkingRef.current || !items.length) return false
+    checkingRef.current = true
+    setChecking(true)
+    const before = JSON.stringify(cart)
+    try {
+      const current = await refresh()
+      if (!current) return false
+      const catalog = await loadEquipmentData()
+      if (before !== JSON.stringify(readCart())) {
+        showToast(t('Your list changed. Please try again.', '清單已變更，請再試一次。'), 'error')
+        return false
+      }
+      let verifiedBase = base
+      if (adjustForDateChange && stock) {
+        const approved = new Map(findCartShortages(base, equipmentData, stock).map(item => [item.id, item.available]))
+        const latest = findCartShortages(base, catalog, current)
+        if (latest.some(item => item.available < (approved.get(item.id) ?? item.requested))) {
+          showToast(t('Availability changed. Review the updated quantities and confirm again.', '庫存已變更，請查看更新後的數量再確認。'), 'error')
+          return false
+        }
+        verifiedBase = fitCartToStock(base, latest)
+      }
+      const addedIds = new Set(items.map(item => item.id))
+      const itemsToCheck = adjustForDateChange ? verifiedBase : verifiedBase.filter(item => addedIds.has(item.id))
+      const [shortage] = findCartShortages([...itemsToCheck, ...items], catalog, current)
+      if (shortage) {
+        const { name, requested, available } = shortage
+        showToast(t(`${name} needs ${requested}, but only ${available} are available for these dates.`, `「${name}」需要 ${requested} 件，所選時段可借 ${available} 件。`), 'error')
+        return false
+      }
+      return verifiedBase
+    } catch {
+      showToast(failureText, 'error')
+      return false
+    } finally {
+      checkingRef.current = false
+      setChecking(false)
+    }
+  }
+
   // 實際加入（單件或整組），成功後重置該設備的數量為 1
-  const commitAdd = (items: CartItem[], label: string, resetId: string) => {
+  const commitAdd = async (items: CartItem[], label: string, resetId: string) => {
     // 訪客：導去登入頁，登入後回來還原數量（日期已存 localStorage）並自動加入這一件
     if (!isAuthenticated) { navigate(loginPath('equipment', { quantities, add:resetId })); return }
+    if (!await verifyStock(items, cart)) return
     const result = addToCart(items)
     if (!result.ok) {
       // 加入失敗（停權／押金上限／類型衝突／9 件上限），顯示原因而非假的成功訊息
@@ -447,23 +523,12 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
 
   // 加入購物車
   const handleAddToCart = (item: Equipment) => {
-    // 檢查是否已選擇日期
-    if (!hasSelectedDates) {
-      showToast(t('Please select rental dates first.', '請先選擇租借日期'), 'error')
-      return
-    }
+    // 登入後自動加入也要先通過和按鈕相同的檢查，才能開選段視窗。
+    if (!rowInfo(item).addable) return
 
     // 分時段的設備：開視窗選時段（哪幾天、午班或晚班），不走下面的整段流程
     if (shiftGroups[item.id]) {
       if (!isAuthenticated) { navigate(loginPath('equipment', { quantities, add:item.id })); return }
-      if (getEquipmentStatus(item.id) === 'unavailable') {
-        const name = shiftBaseName(itemName(item.id, item.name))
-        showToast(t(
-          `${name} has no open slots on the dates you selected (closed, already passed or booked). Please pick other dates.`,
-          `你選的日期「${name}」沒有可以借的時段（休息、已過或已被借走），請改選其他日期`
-        ), 'error')
-        return
-      }
       setShiftItem(item)
       return
     }
@@ -518,32 +583,55 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
   useEffect(() => {
     const id = autoAdd.current
     const row = id ? equipmentData[id] ?? bundleRows.find(r => r.id === id) : undefined
-    // quantities 還是空的＝設備剛載入、登入前填的數量還沒還原
-    if (!row || !isAuthenticated || !availLoaded || !hasSelectedDates || !Object.keys(quantities).length) return
+    if (!row || !isAuthenticated || blocked || !hasSelectedDates) return
     autoAdd.current = undefined
     handleAddToCart(row)
   })
 
-  // 部分時段 popup 確認：設備日期改成選的那段，清單裡的設備一起改日期（同一次 save），再加入這件
-  const confirmPartial = (startDate: string, endDate: string) => {
+  const partialItems = (item: Equipment, startDate: string, endDate: string, quantity = quantities[item.id] || 1) => {
+    // 整組：在清單已湊成的組數之上再加 quantity 組（零件先用單件可湊的）；單件：就這一件。日期都換成選的那段
+    const b = rowBundle(item.id)
+    return (b ? topUpItems(b, bundleRoom(b).current + quantity) : [toCartItem(item, quantity)])
+      .map(i => ({ ...i, startDate, endDate }))
+  }
+
+  const getPartialShortages = (startDate: string, endDate: string) => stock
+    ? findCartShortages(rescheduleCategory(cart, 'equipment', startDate, endDate), equipmentData, stock)
+    : []
+
+  const partialLimitMessage = (item: Equipment, startDate: string, endDate: string, quantity?: number) => {
+    if (!stock) return undefined
+    const base = rescheduleCategory(cart, 'equipment', startDate, endDate)
+    const adjusted = fitCartToStock(base, getPartialShortages(startDate, endDate))
+    const items = partialItems(item, startDate, endDate, quantity)
+    if (items.length && !checkLittleBookingLimit(items, adjusted).allowed) {
+      return t('This period still exceeds the 9-item limit after adjusting your list.', '此時段調整清單後仍超過小量設備 9 件上限，請改選時段或減少數量。')
+    }
+  }
+
+  // 改期與加入一次寫入。庫存重查後，addToCart 再驗證最終數量。
+  const confirmPartial = async (startDate: string, endDate: string) => {
     if (!partialItem) return
     const item = partialItem
-    setPartialItem(null)
     const quantity = quantities[item.id] || 1
     const base = rescheduleCategory(cart, 'equipment', startDate, endDate)
     const hadOthers = base.some(i => i.category === 'equipment')
-    setEquipmentDates(fromDateKey(startDate), fromDateKey(endDate), equipmentDates.bookingType)
-    // 整組：在清單已湊成的組數之上再加 quantity 組（零件先用單件可湊的）；單件：就這一件。日期都換成選的那段
-    const b = rowBundle(item.id)
-    const items = (b ? topUpItems(b, bundleRoom(b).current + quantity) : [toCartItem(item, quantity)])
-      .map(i => ({ ...i, startDate, endDate }))
-    const result = addToCart(items, base)
+    const items = partialItems(item, startDate, endDate)
+    const verifiedBase = await verifyStock(items, base, true)
+    if (!verifiedBase) return
+    const result = addToCart(items, verifiedBase)
     if (!result.ok) {
       showToast(result.reason || t('Couldn’t add to your list.', '無法加入清單'), 'error')
       return
     }
+    setEquipmentDates(fromDateKey(startDate), fromDateKey(endDate), equipmentDates.bookingType)
+    setPartialItem(null)
     const label = `${itemName(item.id, item.name)} ×${quantity}`
-    showToast(hadOthers
+    const adjusted = verifiedBase.length !== base.length || verifiedBase.some((entry, index) => entry.quantity !== base[index].quantity)
+    showToast(adjusted
+      ? t(`Added ${label}, changed dates to ${startDate} – ${endDate}, and updated unavailable items in your list.`,
+          `已加入 ${label}，設備日期改為 ${startDate} – ${endDate}，並依庫存調整清單`)
+      : hadOthers
       ? t(`Added ${label}. Equipment dates changed to ${startDate} – ${endDate}; the other equipment in your list was rechecked.`,
           `已加入 ${label}，設備日期改為 ${startDate} – ${endDate}，清單裡其他設備已重新檢查`)
       : t(`Added ${label}. Equipment dates changed to ${startDate} – ${endDate}.`,
@@ -552,14 +640,16 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
   }
 
   // 選時段 popup 確認：午班、晚班各一個品項，days＝選的那幾天；清單裡這台原本選的整個換掉（兩班都有＝一組，押金一份）
-  const confirmShift = (picked: Record<Shift, string[]>) => {
+  const confirmShift = async (picked: Record<Shift, string[]>) => {
     if (!shiftItem) return
     const { evening } = shiftGroups[shiftItem.id]
     const items = ([[shiftItem, picked.noon], [evening, picked.evening]] as const)
       .filter(([, days]) => days.length > 0)
       .map(([eq, days]) => ({ ...toCartItem(eq, 1), days }))
     setShiftItem(null)
-    const result = addToCart(items, cart.filter(i => i.id !== shiftItem.id && i.id !== evening.id))
+    const base = cart.filter(i => i.id !== shiftItem.id && i.id !== evening.id)
+    if (!await verifyStock(items, base)) return
+    const result = addToCart(items, base)
     if (!result.ok) {
       showToast(result.reason || t('Couldn’t add to your list.', '無法加入清單'), 'error')
       return
@@ -581,18 +671,45 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
 
   // 設備狀態看卡片上填的數量（2026-11-02 部分時段）：每天都夠＝可借（綠）、沒有一天夠＝不可借（粉）、
   // 有些天夠＝部分時段（橘，點加入開 PartialDialog 選一段）。沒有逐日資料（RPC 未部署）退回整段判定
-  const getEquipmentStatus = (itemId: string): 'available' | 'partial' | 'unavailable' => {
+  const getEquipmentStatus = (itemId: string, quantity?: number): 'available' | 'partial' | 'unavailable' => {
     if (shiftGroups[itemId]) return shiftStatus(itemId) // 分時段的卡片看每一格（班 × 天）
     const b = rowBundle(itemId)
     if (!dailyMap || !rangeDays.length) return (b ? bundleRoom(b).extra : getAvailableQuantity(itemId)) > 0 ? 'available' : 'unavailable'
-    const ok = okDaysFor(itemId).length
+    const ok = okDaysFor(itemId, quantity).length
     return ok === rangeDays.length ? 'available' : ok === 0 ? 'unavailable' : 'partial'
   }
 
   const getStatusColor = (status: 'available' | 'partial' | 'unavailable'): string =>
-    status === 'available' ? 'var(--color-green)' : status === 'partial' ? 'var(--color-orange)' : 'var(--color-pink)'
+    stockFailed ? 'var(--color-gray-mid)' : status === 'available' ? 'var(--color-green)' : status === 'partial' ? 'var(--color-orange)' : 'var(--color-pink)'
 
-  // 一列要顯示的數字與能不能加：清單的那一列和卡片模式的明細面板共用
+  // 借 quantity 個會不會超過小量 9 件（整組看補齊後的件數，整組算 1 件；部分時段看有沒有一段放得下）
+  const exceedsLightLimit = (item: Equipment, quantity: number): boolean => {
+    const group = shiftGroups[item.id]
+    const setBundle = rowBundle(item.id)
+    if (setBundle && !hasSelectedDates) return false
+    const items = setBundle ? topUpItems(setBundle, bundleRoom(setBundle).current + quantity) : [{
+      id: item.id,
+      name: item.name,
+      category: 'equipment' as const,
+      deposit: item.deposit,
+      image: item.mainImage,
+      quantity,
+      startDate: startKey ?? '',
+      endDate: endKey ?? '',
+      bookingType: equipmentDates.bookingType
+    }]
+    // 分時段的卡片是換掉清單裡原本選的，先拿掉再算（不然已經在清單裡的會被算兩次）
+    const base = group ? cart.filter(i => i.id !== item.id && i.id !== group.evening.id) : cart
+    if (!items.length || checkLittleBookingLimit(items, base).allowed) return false
+    const canFitShorterPeriod = !group && hasSelectedDates && getEquipmentStatus(item.id, quantity) === 'partial' &&
+      contiguousRuns(new Set(okDaysFor(item.id, quantity)), rangeDays).some(([start, end]) => !partialLimitMessage(item, start, end, quantity))
+    return !canFitShorterPeriod
+  }
+  const lightLimitText = cart.some(i => i.category === 'equipment')
+    ? t('Light bookings allow up to 9 items, including those in your list.', '小量設備最多 9 件（含清單裡的）')
+    : t('Light bookings allow up to 9 items.', '小量設備最多 9 件')
+
+  // 一列要顯示的數字與能不能加：清單的那一列和卡片模式的明細頁共用
   const rowInfo = (item: Equipment) => {
     // 分時段的設備（午班／晚班併成一張卡片，item＝午班那個）：數量固定 1，可借與狀態看每一格（班 × 天），
     // 按加入清單開選時段的視窗
@@ -607,47 +724,48 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
     const maxQty = getMaxQuantity(item.id)
     const availableQty = group ? (status === 'unavailable' ? 0 : item.originalQuantity) : room ? room.extra : getAvailableQuantity(item.id)
     const maxDayQty = group ? availableQty : setBundle ? maxQty : getMaxDayAvailable(item.id) // 部分時段：最好的一天可借幾件＝數量上限
-    const isAvailable = maxDayQty > 0
-    const setItems = setBundle && room && hasSelectedDates ? topUpItems(setBundle, room.current + quantity) : []
+    const isAvailable = !stockFailed && maxDayQty > 0
 
-    // 檢查是否達到 Light 9件限制（整組看補齊後的件數，整組算 1 件）。
-    // 分時段的卡片是換掉清單裡原本選的，先拿掉再算（不然已經在清單裡的會被算兩次）
-    const wouldExceedLightLimit = setBundle
-      ? setItems.length > 0 && checkLittleBookingLimit(setItems).allowed === false
-      : checkLittleBookingLimit({
-          id: item.id,
-          name: item.name,
-          category: 'equipment',
-          deposit: item.deposit,
-          image: item.mainImage,
-          quantity: quantity,
-          startDate: equipmentDates.startDate ? toDateKey(equipmentDates.startDate) : '',
-          endDate: equipmentDates.endDate ? toDateKey(equipmentDates.endDate) : '',
-          bookingType: equipmentDates.bookingType
-        }, group ? cart.filter(i => i.id !== item.id && i.id !== group.evening.id) : cart).allowed === false
+    const wouldExceedLightLimit = exceedsLightLimit(item, quantity)
 
     return {
       group, title, quantity, status, setBundle, maxQty, isAvailable,
-      // 可借數量：部分時段顯示最好的一天可借幾件（橘字）
-      shownAvail: status === 'partial' ? maxDayQty : availableQty,
-      // 待繳押金數量（該時段押金未繳的佔用，見 equipment_reserved）。
-      // 分時段的卡片：午班、晚班裡較多的那個（同一張單兩班都借只算一台）；組合：待繳押金的零件夠湊幾組
-      onHold: setBundle
-        ? Math.min(...setBundle.items.map(c => Math.floor((reservedMap[c.equipmentId]?.onHold ?? 0) / c.quantity)))
-        : Math.max(reservedMap[item.id]?.onHold ?? 0, group ? reservedMap[group.evening.id]?.onHold ?? 0 : 0),
+      shownAvail: stockFailed || loading ? '-' : availableQty,
+      more: !loading && isAvailable && maxDayQty > availableQty && !group ? maxDayQty : null,
+      // 整組要把釋出的零件與原本可用的零件一起湊組，再扣掉現在已可借的組數。
+      onHold: setBundle && room
+        ? bundleRoom(setBundle, afterRelease).extra - room.extra
+        : group
+          ? Math.max(reservedMap[item.id]?.onHold ?? 0, reservedMap[group.evening.id]?.onHold ?? 0)
+          : afterRelease(item.id) - availableQty,
       deposit: (group?.both ?? setBundle ?? item).deposit,
-      // 加入鈕亮不亮；不亮（20% 透明）仍可點，toast 說明原因
-      addable: isAvailable && hasSelectedDates && !wouldExceedLightLimit && !isSuspended
+      limitMessage: !blocked && isAvailable && quantity <= maxQty && hasSelectedDates && wouldExceedLightLimit && !isSuspended
+        ? lightLimitText : null,
+      addable: !blocked && isAvailable && quantity <= maxQty && hasSelectedDates && !wouldExceedLightLimit && !isSuspended
     }
   }
 
-  // 數量 − ＋（中間可輸入）：表格那一欄與明細面板共用。表格是純文字按鈕；big＝面板裡 44px 的觸控版，外面有框（線框鈕）
+  // 超出小量上限時只說明原因，不開視窗、不關閉明細。缺貨或讀取失敗時完全停用。
+  const addButtonProps = ({ addable, limitMessage }: ReturnType<typeof rowInfo>, action: () => void) => ({
+    disabled: !addable && !limitMessage,
+    'aria-disabled': !addable,
+    onClick: () => {
+      if (limitMessage) showToast(limitMessage, 'error')
+      else if (addable) action()
+    }
+  })
+
+  // 數量 − ＋（中間可輸入）：表格那一欄與明細頁共用。表格是純文字按鈕；big＝明細頁的兩個 40px 線框圓鈕（點擊範圍 44）
   const stepper = (item: Equipment, { isAvailable, quantity, maxQty }: ReturnType<typeof rowInfo>, big = false) => {
-    const btn = `font-english text-sm ${big ? `w-11 h-11 rounded-lg ${BTN_OUTLINE}` : `text-white ${BTN}`}`
+    const btn = `text-white ${STEP_BOX} ${BTN}`
+    // 再加一個就超過小量 9 件：＋ 變淡，但還能點、點了說原因（2026-12-29 Bernard：不要加上去了才不能加入清單）
+    // ponytail: 只看下一個數量。再加幾個剛好湊成一組、件數反而變少的情形，＋ 過不去；直接打數字或借組合那一列可以
+    const atLimit = !blocked && isAvailable && quantity < maxQty && exceedsLightLimit(item, quantity + 1)
+    const limitCls = `text-white ${STEP_BOX} opacity-20 cursor-not-allowed`
     return (
       <>
-        <button type="button" onClick={() => decrementQuantity(item.id)} disabled={!isAvailable || quantity <= 1} aria-label={t('Fewer', '減少')} className={btn}>
-          -
+        <button type="button" onClick={() => decrementQuantity(item.id)} disabled={blocked || !isAvailable || quantity <= 1} aria-label={t('Fewer', '減少')} className={btn}>
+          <StepIcon name="remove" />
         </button>
         <input
           type="number"
@@ -655,11 +773,11 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
           min="1"
           max={maxQty}
           value={quantities[item.id] ?? 1}
-          onChange={(e) => handleQuantityChange(item.id, e.target.value)}
+          onChange={(e) => handleQuantityChange(item, e.target.value)}
           onBlur={() => handleQuantityBlur(item.id)}
-          disabled={!isAvailable}
+          disabled={blocked || !isAvailable}
           aria-label={t('Quantity', '數量')}
-          className={`font-english text-sm w-12 text-center bg-transparent border-none outline-none [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${
+          className={`font-english w-12 ${big ? 'h-11 text-md' : 'text-sm'} text-center bg-transparent border-none outline-none [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${
             !isAvailable ? 'text-white opacity-20 cursor-not-allowed' : 'text-white'
           }`}
           style={{
@@ -667,8 +785,8 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
             margin: 0
           }}
         />
-        <button type="button" onClick={() => incrementQuantity(item.id)} disabled={!isAvailable || quantity >= maxQty} aria-label={t('More', '增加')} className={btn}>
-          +
+        <button type="button" onClick={() => incrementQuantity(item)} disabled={blocked || !isAvailable || quantity >= maxQty} aria-disabled={atLimit || undefined} aria-label={t('More', '增加')} className={atLimit ? limitCls : btn}>
+          <StepIcon name="add" />
         </button>
       </>
     )
@@ -682,13 +800,20 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
   const filteredEquipment = (bundleMode ? bundleRows : equipment).filter(item =>
     !merged.has(item.id) &&
     (selectedCategory === '全部' || (selectedCategory === '收藏' ? bookmarkedIds.has(item.id) : item.category === selectedCategory)) &&
-    (statusFilters.size === 0 || statusFilters.size >= 3 || statusFilters.has(getEquipmentStatus(item.id))) &&
+    (stockFailed || statusFilters.size === 0 || statusFilters.size >= 3 || statusFilters.has(getEquipmentStatus(item.id))) &&
     (!q || [item.name, itemName(item.id, item.name)].some(n => n.toLowerCase().includes(q)))
   )
 
-  // 明細面板裡的那一列
-  const sheetRow =sheetId ? [...bundleRows, ...equipment].find(r => r.id === sheetId) : undefined
-  const closeSheet = () => setSheetOpen(false)
+  // 明細頁裡的那一列
+  const sheetRow = detail.lastId ? [...bundleRows, ...equipment].find(r => r.id === detail.lastId) : undefined
+  const detailOpen = !!detail.openId && !!sheetRow
+  const availabilityHint = t(
+    'The number in parentheses is the most you can borrow for a shorter period',
+    '括號內是部分時段最多可借的數量'
+  )
+  const moreLabel = (n: number | null) => n !== null && (
+    <span className="text-gray-light" title={availabilityHint}> ({n})</span>
+  )
 
   return (
     // 表格 RWD：表頭與列都接 card: 變體，容器 < 820px 改卡片（index.css；820～940 收緊欄寬，見 tableCols），不再橫向捲動
@@ -711,8 +836,11 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
           quantity={quantities[partialItem.id] || 1}
           unitZh={rowBundle(partialItem.id) ? '組' : '件'}
           affectsOthers={cart.some(i => i.category === 'equipment')}
+          getCartShortages={getPartialShortages}
+          getPeriodError={(startDate, endDate) => partialLimitMessage(partialItem, startDate, endDate)}
+          confirming={checking}
           onConfirm={confirmPartial}
-          onCancel={() => setPartialItem(null)}
+          onCancel={() => { if (!checkingRef.current) setPartialItem(null) }}
         />
       )}
       {/* 分時段的設備：選哪幾天的午班／晚班；清單裡已經選的先點好 */}
@@ -755,17 +883,19 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
         )}
       </ConfirmDialog>
       {/* 2026-12-07 Bernard：說明文字＋零件清單換成一張組合卡片（押金／組、可借幾組露在外面，點了展開零件）；
-          「只加入…×1」連結改成整組加入左邊的「單件加入」鈕；組數同清單：桌機 − ＋ 只有字、數字可以打 */}
+          「只加入…×1」連結改成整組加入左邊的「單件加入」鈕；組數同清單、數字可以打 */}
       {bundleOffer && (() => {
-        const { item, quantity, bundle, sets, maxSets, open } = bundleOffer
+        const { item, quantity, bundle, sets, maxSets, stock, open } = bundleOffer
         const n = sets || 1 // 數字清空打字中＝當 1
         const update = (patch: Partial<NonNullable<typeof bundleOffer>>) => setBundleOffer({ ...bundleOffer, ...patch })
-        const stepCls = `font-english text-sm text-white ${STEP_BOX} ${BTN}`
+        const stepBox = `font-english text-sm text-white ${STEP_BOX}`
+        const atLimit = n >= maxSets && maxSets < stock // 還有庫存、但小量 9 件到了：＋ 變淡、點了說原因
         return (
           <ConfirmDialog
             isOpen
             title="要整組借嗎？"
             titleEn="Borrow as a set?"
+            sheet
             confirmText="Add set"
             confirmTextZh="整組加入"
             secondaryText="Add single"
@@ -785,7 +915,7 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
                     <span className="block">{itemName(bundle.id, bundle.name)}</span>
                     <span className="mt-1 flex flex-wrap gap-x-4 text-gray-light">
                       <span>{t('Deposit ', '押金 ')}<span className="font-english">NT$ {bundle.deposit.toLocaleString()}</span>{t(' / set', ' / 組')}</span>
-                      <span>{t('Available ', '可借 ')}<span className="font-english">{maxSets}</span>{t(' sets', ' 組')}</span>
+                      <span>{t('Available ', '可借 ')}<span className="font-english">{stock}</span>{t(' sets', ' 組')}</span>
                     </span>
                   </span>
                   <span className={`material-symbols-outlined transition-transform duration-300 ${open ? 'rotate-180' : ''}`} style={{ fontSize: '20px' }} aria-hidden="true">expand_more</span>
@@ -802,9 +932,9 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
                   </ul>
                 </Collapse>
               </div>
-              <div className="flex items-center gap-4 max-md:gap-0">
+              <div className="flex items-center gap-2 max-md:gap-0">
                 <span className="mr-auto">{t('Sets', '組數')}</span>
-                <button type="button" className={stepCls} disabled={n <= 1} onClick={() => update({ sets: n - 1 })} aria-label={t('Fewer', '減少')}>-</button>
+                <button type="button" className={`${stepBox} ${BTN}`} disabled={n <= 1} onClick={() => update({ sets: n - 1 })} aria-label={t('Fewer', '減少')}><StepIcon name="remove" /></button>
                 <input
                   type="number"
                   inputMode="numeric"
@@ -818,10 +948,10 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
                   }}
                   onBlur={() => { if (sets === '') update({ sets: 1 }) }}
                   aria-label={t('Sets', '組數')}
-                  className="font-english text-sm text-white w-8 text-center bg-transparent border-none outline-none [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                  className="font-english text-sm max-md:text-md text-white w-8 max-md:w-12 text-center bg-transparent border-none outline-none [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                   style={{ MozAppearance: 'textfield', margin: 0 }}
                 />
-                <button type="button" className={stepCls} disabled={n >= maxSets} onClick={() => update({ sets: n + 1 })} aria-label={t('More', '增加')}>+</button>
+                <button type="button" className={`${stepBox} ${atLimit ? 'opacity-20 cursor-not-allowed' : BTN}`} disabled={n >= stock} aria-disabled={atLimit || undefined} onClick={() => atLimit ? showToast(lightLimitText, 'error') : update({ sets: n + 1 })} aria-label={t('More', '增加')}><StepIcon name="add" /></button>
               </div>
             </div>
           </ConfirmDialog>
@@ -831,84 +961,56 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
       {/* 全螢幕圖片檢視 */}
       {fullscreenImage && <ImageLightbox src={fullscreenImage} alt={t('Equipment image', '設備圖片')} onClose={closeFullscreenImage} />}
 
-      {/* 卡片模式的明細面板（2026-11-19）：從下往上滑出，由上到下＝把手、圖片、名稱（右邊收藏）、分類、押金、總數量、可借、待繳，
-          最下面選數量＋加入清單。裡面不畫分隔線（2026-11-20）。開關、把手、層級見 common/BottomSheet */}
-      <BottomSheet open={sheetOpen} onClose={closeSheet} label={t('Equipment details', '設備明細')}>
-            {sheetRow && (() => {
-              const info = rowInfo(sheetRow)
-              const { group, title, status, setBundle, isAvailable, shownAvail, onHold, deposit, addable } = info
-              const cat = EQUIPMENT_CATEGORIES.find(c => c.zh === sheetRow.category)
-              const isBookmarked = bookmarkedIds.has(sheetRow.id)
-              const line = 'flex items-center justify-between gap-4 py-2 text-xs'
-              return (
-                <>
-                  <div className="flex-1 min-h-0 overflow-y-auto px-6 pb-2">
-                    <img src={sheetRow.mainImage} alt="" className="w-full aspect-video object-cover rounded-xl bg-black" />
-                    {/* 名稱，右邊收藏 */}
-                    <div className="mt-4 flex items-start gap-3">
-                      <h2 className="flex-1 min-w-0 text-md text-white font-normal flex flex-wrap items-center gap-x-2 gap-y-1">
-                        {title}
-                      </h2>
-                      <button
-                        type="button"
-                        onClick={() => toggleBookmark(sheetRow.id, title)}
-                        aria-pressed={isBookmarked}
-                        aria-label={isBookmarked ? t('Remove bookmark', '取消收藏') : t('Bookmark', '加入收藏')}
-                        className={`flex text-white ${TAP} ${isBookmarked ? 'cursor-pointer' : BTN}`}
-                      >
-                        <span className="material-symbols-outlined" style={{ fontVariationSettings: `'FILL' ${isBookmarked ? 1 : 0}, 'wght' 400, 'GRAD' 0, 'opsz' 24` }}>bookmark</span>
-                      </button>
-                    </div>
-                    {/* 分時段的設備：時段在按加入清單後的視窗裡選；組合：一組有哪些零件 */}
-                    {(group || setBundle) && (
-                      <p className="mt-1 text-2xs text-gray-light">
-                        {group
-                          ? t('Pick noon / evening when adding', '加入清單時選午班／晚班')
-                          : setBundle!.items.map(c => `${itemName(c.equipmentId, equipmentData[c.equipmentId].name)} ×${c.quantity}`).join(t(', ', '、'))}
-                      </p>
-                    )}
-                    <span className={`${CHIP} mt-2 bg-gray-dark text-gray-light`}>{cat ? t(cat.en, cat.zh) : sheetRow.category}</span>
-
-                    <dl className="mt-4 text-white">
-                      <div className={line}>
-                        <dt className="text-gray-light">{setBundle ? t('Deposit / set', '押金/組') : t('Deposit', '押金/個')}</dt>
-                        <dd className="font-english">NT$ {deposit}</dd>
-                      </div>
-                      <div className={line}>
-                        <dt className="text-gray-light">{t('Total Qty', '總數量')}</dt>
-                        <dd className="font-english">{sheetRow.originalQuantity}</dd>
-                      </div>
-                      <div className={line}>
-                        <dt className="text-gray-light">{t('Available', '可借數量')}</dt>
-                        <dd className={`font-english ${!isAvailable ? 'text-gray-mid' : status === 'partial' ? 'text-orange' : ''}`}>{shownAvail}</dd>
-                      </div>
-                      <div className={line}>
-                        <dt className="text-gray-light">
-                          {t('On Hold', '待繳押金')}
-                          <span className="block text-2xs">{t('Submitted, deposit not paid yet', '已送出但未繳押金的設備')}</span>
-                        </dt>
-                        <dd className="font-english">{onHold}</dd>
-                      </div>
-                    </dl>
-                  </div>
-
-                  {/* 數量＋加入清單：先收面板再加入（要選段、選時段、問整組的視窗會接著開，結果由 toast 說） */}
-                  <div className="flex-shrink-0 flex items-center gap-4 px-6 py-4">
-                    <div className="flex items-center">{stepper(sheetRow, info, true)}</div>
-                    <button
-                      type="button"
-                      onClick={() => { closeSheet(); handleAddToCart(sheetRow) }}
-                      aria-disabled={!addable}
-                      className={`flex-1 h-11 rounded-lg bg-white text-black text-sm flex items-center justify-center gap-2 ${addable ? BTN : 'opacity-20 cursor-not-allowed'}`}
-                    >
-                      <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>add_shopping_cart</span>
-                      {t('Add', '加入清單')}
-                    </button>
-                  </div>
-                </>
-              )
-            })()}
-      </BottomSheet>
+      {/* 卡片模式的明細頁（components/common/DetailPage，教室共用） */}
+      {(() => {
+        const info = sheetRow && rowInfo(sheetRow)
+        const isBookmarked = !!sheetRow && bookmarkedIds.has(sheetRow.id)
+        const cat = EQUIPMENT_CATEGORIES.find(c => c.zh === sheetRow?.category)
+        return (
+          <DetailPage
+            detail={detail}
+            open={detailOpen}
+            label={t('Equipment details', '設備明細')}
+            terms={[
+              [t('Available', '可借'), t('How many you can borrow for all of your dates. A number in parentheses is the most you can borrow if you only take some of those days.', '你選的整段日期都借得到的數量。後面有括號時，括號裡是只借其中幾天最多可借的數量。')],
+              [t('On Hold', '待繳押金'), t('Booked by others who haven’t paid the deposit yet. If they don’t pay in time, you can borrow this many more.', '有人預約、但還沒繳押金的數量。對方沒有如期繳就會釋出，你可以多借這些。')]
+            ]}
+            action={sheetRow && info && (
+              <button
+                type="button"
+                onClick={() => toggleBookmark(sheetRow.id, info.title)}
+                aria-pressed={isBookmarked}
+                aria-label={isBookmarked ? t('Remove bookmark', '取消收藏') : t('Bookmark', '加入收藏')}
+                className={`flex ${TAP} ${isBookmarked ? 'cursor-pointer' : BTN}`}
+              >
+                <span className="material-symbols-outlined w-6 shrink-0 overflow-hidden" style={{ fontVariationSettings: `'FILL' ${isBookmarked ? 1 : 0}, 'wght' 400, 'GRAD' 0, 'opsz' 24` }}>bookmark</span>
+              </button>
+            )}
+            item={sheetRow && info && {
+              image: sheetRow.mainImage,
+              chip: cat ? t(cat.en, cat.zh) : sheetRow.category,
+              title: info.title,
+              // 分時段的設備：時段在按加入清單後的視窗裡選；組合：一組有哪些零件
+              note: info.group
+                ? t('Pick noon / evening when adding', '加入清單時選午班／晚班')
+                : info.setBundle?.items.map(c => `${itemName(c.equipmentId, equipmentData[c.equipmentId].name)} ×${c.quantity}`).join(t(', ', '、')),
+              rows: [
+                [t('Total Qty', '總數量'), sheetRow.originalQuantity],
+                [t('Available', '可借'), <>{info.shownAvail}{moreLabel(info.more)}</>, !info.isAvailable ? 'text-gray-light' : info.status === 'partial' ? 'text-orange' : ''],
+                [t('On Hold', '待繳押金'), stockFailed || loading ? '-' : info.onHold]
+              ],
+              hint: <>
+                {stockFailed && <p role="alert" className="px-[var(--gutter)] pt-2 text-xs text-orange">{failureText}</p>}
+                {!hasSelectedDates && <p className="px-[var(--gutter)] pt-2 text-xs text-gray-light">{t('Go back and choose your dates to add this.', '返回設備頁選好日期，才能加入清單')}</p>}
+              </>,
+              quantity: stepper(sheetRow, info, true),
+              price: [info.setBundle ? t('Deposit / set', '押金/組') : t('Deposit', '押金/個'), `NT$ ${info.deposit}`],
+              add: addButtonProps(info, () => handleAddToCart(sheetRow)),
+              addable: info.addable
+            }}
+          />
+        )
+      })()}
 
       {/* @container 不放在外層：container 會變成 fixed 的定位基準，全螢幕圖片要留在外面 */}
       <div className="@container flex-1 min-h-0 flex flex-col">
@@ -932,8 +1034,38 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
         <div className="font-english text-xs text-gray-light text-center">
           <div>{t('Total Qty', '總數量')}</div>
         </div>
-        <div className="font-english text-xs text-gray-light text-center">
+        <div className="font-english text-xs text-gray-light flex items-center justify-center gap-1 whitespace-nowrap">
           <div>{t('Available', '可借數量')}</div>
+          <div className="flex">
+            <button
+              type="button"
+              className="flex cursor-default"
+              aria-label={availabilityHint}
+              onPointerEnter={e => { if (e.pointerType !== 'touch') setAvailabilityAnchor(e.currentTarget.getBoundingClientRect()) }}
+              onPointerLeave={e => { if (e.pointerType !== 'touch') setAvailabilityAnchor(null) }}
+              onFocus={e => setAvailabilityAnchor(e.currentTarget.getBoundingClientRect())}
+              onBlur={() => setAvailabilityAnchor(null)}
+              onClick={e => setAvailabilityAnchor(e.currentTarget.getBoundingClientRect())}
+              onKeyDown={e => { if (e.key === 'Escape') setAvailabilityAnchor(null) }}
+            >
+              <span className="material-symbols-outlined" style={{ fontSize: '20px' }} aria-hidden="true">info</span>
+            </button>
+            {availabilityAnchor && createPortal(
+              <div
+                role="tooltip"
+                className="fixed z-[1100] w-max max-w-[min(16rem,calc(100vw-2rem))] -translate-x-1/2 rounded-xl bg-gray-dark px-3 py-2 text-xs text-white pointer-events-none"
+                style={{
+                  left: `clamp(min(144px, 50vw), ${availabilityAnchor.left + availabilityAnchor.width / 2}px, max(calc(100vw - 144px), 50vw))`,
+                  ...(availabilityAnchor.top < 120
+                    ? { top: availabilityAnchor.bottom + 12 }
+                    : { bottom: window.innerHeight - availabilityAnchor.top + 12 })
+                }}
+              >
+                {availabilityHint}
+              </div>,
+              document.body
+            )}
+          </div>
         </div>
         <div className="font-english text-xs text-gray-light text-center flex items-center justify-center gap-1">
           <div>
@@ -945,7 +1077,7 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
             </span>
             {/* Tooltip */}
             <div className={`absolute bottom-full left-1/2 -translate-x-1/2 mb-3 px-3 py-2 bg-gray-dark text-white text-xs whitespace-nowrap rounded-xl origin-bottom ${TIP} ${TIP_HIDDEN} pointer-events-none z-50`}>
-              {t('Booked, deposit not paid yet', '已送出但未繳押金的設備')}
+              {t('Extra units if all unpaid holds expire', '待繳保留全數釋出後，整段可多借的數量')}
             </div>
           </div>
         </div>
@@ -960,29 +1092,43 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
       </div>
 
       {/* 選了日期、這段的佔用還沒到（手上也沒有）時先不畫清單：不然會先畫「沒人借」的綠，再閃成真的狀態（2026-12-18 Bernard） */}
-      {hasSelectedDates && !availLoaded ? (
+      {stockFailed && (
+        <div role="alert" className="py-3 text-xs text-orange">
+          {failureText}
+          <button type="button" className="ml-2 underline text-white min-h-11" onClick={() => startKey && endKey ? void refresh() : window.location.reload()}>{t('Retry', '重試')}</button>
+        </div>
+      )}
+      {loading ? (
         <div className="flex-1" />
-      ) : filteredEquipment.length > 0 ? (
+      ) : stockFailed && !filteredEquipment.length ? null : filteredEquipment.length > 0 ? (
         // 設備列表 - 可滾動
         <div className={`flex-1 overflow-y-auto ${staggerCls}`} {...staggerEvents}>
             {filteredEquipment.map(item => {
               const info = rowInfo(item)
               const { group, title, status, setBundle, isAvailable, shownAvail, onHold, deposit, addable } = info
               const isBookmarked = bookmarkedIds.has(item.id)
-              // 加入鈕（表格、卡片各一顆，CSS 切換）：白底圓角購物車 icon；不可加時 20% 透明但仍可點
+              // 超量時保留停用外觀，點擊只顯示提示。
               const addCls = `rounded-lg items-center justify-center bg-white text-black ${addable ? BTN : 'opacity-20 cursor-not-allowed'}`
               const addIcon = <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>add_shopping_cart</span>
 
               return (
                 <div
                   key={item.id}
-                  className={`relative grid ${tableCols} gap-4 @[1040px]:gap-6 @min-[820px]:@max-[940px]:gap-x-3 card:grid-cols-[6px_64px_1fr_44px] card:gap-x-3 card:gap-y-1.5 py-3 card:py-4 border-b border-gray-mid items-center`}
+                  className={`relative grid ${tableCols} gap-4 @[1040px]:gap-6 @min-[820px]:@max-[940px]:gap-x-3 card:grid-cols-[6px_64px_1fr_44px] card:gap-x-3 card:gap-y-1.5 py-3 card:py-4 border-b border-gray-mid last:border-b-0 items-center`}
                 >
+                  {/* 卡片：點整列（加入鈕以外）看明細（2026-12-29 Bernard） */}
+                  <button
+                    type="button"
+                    onClick={e => detail.open(item.id, e.currentTarget)}
+                    aria-haspopup="dialog"
+                    aria-label={t(`${title}: view details`, `${title}：查看明細`)}
+                    className="hidden card:block absolute inset-0 cursor-pointer hover:bg-white/10 active:bg-white/10 -outline-offset-2"
+                  />
                   {/* 狀態指示器 - 獨立的 grid 列 */}
                   <div className="h-full w-full card:row-span-2" style={{ backgroundColor: getStatusColor(status) }} />
 
                   {/* Bookmark（font-variation-settings 是整組覆寫：只寫 FILL 會把全域的 wght/opsz 洗掉、線條變粗，所以所有軸都要帶）；
-                      卡片模式收藏在明細面板裡 */}
+                      卡片模式收藏在明細頁裡 */}
                   <button
                     onClick={() => toggleBookmark(item.id, title)}
                     className={`w-6 h-6 card:hidden justify-self-center flex items-center justify-center ${TAP} ${isBookmarked ? 'cursor-pointer' : BTN}`}
@@ -996,9 +1142,9 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
                     </span>
                   </button>
 
-                  {/* 設備圖片（點了全螢幕）；卡片模式整張卡片是開明細的鈕（最下面 after:inset-0），圖片疊在它上面才點得到 */}
+                  {/* 設備圖片：表格點了全螢幕；卡片模式不能點（明細頁就有大圖，2026-12-29 Bernard） */}
                   <div
-                    className="w-[80px] h-[80px] @min-[820px]:@max-[940px]:w-16 @min-[820px]:@max-[940px]:h-16 card:w-16 card:h-16 card:col-start-2 card:row-start-1 card:row-span-2 card:relative card:z-[1] flex-shrink-0 cursor-pointer overflow-hidden rounded-lg"
+                    className="w-[80px] h-[80px] @min-[820px]:@max-[940px]:w-16 @min-[820px]:@max-[940px]:h-16 card:w-16 card:h-16 card:col-start-2 card:row-start-1 card:row-span-2 card:pointer-events-none flex-shrink-0 cursor-pointer overflow-hidden rounded-lg"
                     onClick={(e) => handleImageClick(e, item.mainImage)}
                   >
                     <img
@@ -1027,7 +1173,7 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
                       )
                     })()}
                     {/* 分時段的設備：時段在按加入清單後的視窗裡選，這裡只提示有分午班／晚班。
-                        組合的零件不列在這裡：表格在「內容」那一欄點 ⓘ 看，卡片模式在明細面板裡 */}
+                        組合的零件不列在這裡：表格在「內容」那一欄點 ⓘ 看，卡片模式在明細頁裡 */}
                     {group && (
                       <span className={`text-2xs ${isAvailable ? 'text-gray-light' : ''}`}>
                         {t('Pick noon / evening when adding', '加入清單時選午班／晚班')}
@@ -1052,28 +1198,29 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
                     </div>
                   )}
 
-                  {/* 數字欄：表格時 contents＝各佔一格；卡片時併一列，只留押金、總數量（可借、待繳在明細面板） */}
+                  {/* 數字欄：表格時 contents＝各佔一格；卡片時併一列，只留押金、總數量（可借、待繳在明細頁） */}
                   <div className="contents card:flex card:flex-wrap card:items-baseline card:gap-x-3 card:gap-y-1 card:col-start-3 card:row-start-2 card:self-start">
                   {/* 總數量 */}
-                  <div className={`text-sm card:text-xs text-center card:flex card:items-baseline card:gap-1 ${
+                  <div className={`text-sm card:text-xs text-center card:items-baseline card:gap-1 ${hasSelectedDates ? 'card:hidden' : 'card:flex'} ${
                     !isAvailable ? 'text-gray-mid' : 'text-white'
                   }`}>
                     <div className="hidden card:block text-2xs text-gray-light">{t('Total', '總數量')}</div>
                     <span className="font-english">{item.originalQuantity}</span>
                   </div>
 
-                  {/* 可借數量：部分時段顯示最好的一天可借幾件（橘字） */}
-                  <div className={`font-english text-sm text-center card:hidden ${
+                  {/* 整段可借量固定，短時段上限放在同一行的括號內 */}
+                  <div className={`text-sm text-center whitespace-nowrap ${hasSelectedDates ? 'card:flex card:items-baseline card:gap-1 card:text-xs' : 'card:hidden'} ${
                     !isAvailable ? 'text-gray-mid' : status === 'partial' ? 'text-orange' : 'text-white'
                   }`}>
-                    {shownAvail}
+                    <span className="hidden card:inline text-2xs text-gray-light">{t('Available', '可借')}</span>
+                    <span className="font-english">{shownAvail}{moreLabel(info.more)}</span>
                   </div>
 
                   {/* 待繳押金數量：有的話白字，借完變灰也看得出來（2026-12-18 Bernard；橘色是部分時段） */}
                   <div className={`font-english text-sm text-center card:hidden ${
                     isAvailable || onHold > 0 ? 'text-white' : 'text-gray-mid'
                   }`}>
-                    {onHold}
+                    {stockFailed || loading ? '-' : onHold}
                   </div>
 
                   {/* 押金/個（卡片排在總數量前面） */}
@@ -1087,27 +1234,16 @@ const EquipmentGrid: React.FC<EquipmentGridProps> = ({ selectedCategory, statusF
                   </div>
                   </div>
 
-                  {/* 數量調整 - +；卡片模式在明細面板裡 */}
-                  <div className="flex items-center justify-center gap-4 @min-[820px]:@max-[940px]:gap-2 card:hidden">{stepper(item, info)}</div>
+                  {/* 數量調整 - +；卡片模式在明細頁裡 */}
+                  <div className="flex items-center justify-center card:hidden">{stepper(item, info)}</div>
 
-                  {/* 加入清單。表格：直接加入（toast 說明加不進去的原因）；
-                      卡片：開明細面板，在那裡選數量再加入——after:inset-0 把點擊範圍撐到整張卡片 */}
-                  <div className="flex justify-center card:col-start-4 card:row-start-1 card:row-span-2 card:justify-end">
+                  {/* 直接加入（卡片一次加 1 件；要選數量進明細頁）。卡片上蓋著整列的明細鈕，這顆要疊在它上面 */}
+                  <div className="flex justify-center card:relative card:col-start-4 card:row-start-1 card:row-span-2 card:justify-end">
                     <button
                       type="button"
-                      onClick={() => handleAddToCart(item)}
-                      aria-disabled={!addable}
+                      {...addButtonProps(info, () => handleAddToCart(item))}
                       aria-label={t('Add', '加入清單')}
-                      className={`w-9 h-9 flex card:hidden ${addCls}`}
-                    >
-                      {addIcon}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => { setSheetId(item.id); setSheetOpen(true) }}
-                      aria-haspopup="dialog"
-                      aria-label={t(`${title}: details and add to list`, `${title}：明細與加入清單`)}
-                      className={`w-11 h-11 hidden card:flex after:absolute after:inset-0 ${addCls}`}
+                      className={`w-9 h-9 card:w-11 card:h-11 flex ${addCls}`}
                     >
                       {addIcon}
                     </button>

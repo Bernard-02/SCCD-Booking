@@ -51,6 +51,7 @@ const ShiftDialog: React.FC<ShiftDialogProps> = ({ title, titleEn, days, stateOf
   return (
     <ConfirmDialog
       isOpen
+      sheet
       title={title}
       titleEn={titleEn}
       message={`點要借的時段，${days.length > 1 ? '可以跨天、每天選不同的班' : '午班、晚班可以都選'}。`}
@@ -70,7 +71,7 @@ const ShiftDialog: React.FC<ShiftDialogProps> = ({ title, titleEn, days, stateOf
         <span>{t(`${picked.size} selected`, `已選 ${picked.size} 個時段`)}</span>
         {free.length > 2 && (
           <button type="button" onClick={() => setPicked(new Set(all ? [] : free))} className={`flex items-center gap-1 text-white ${BTN}`}>
-            <span className="material-symbols-outlined" style={{ fontSize: '18px' }} aria-hidden="true">{all ? 'delete' : 'select_all'}</span>
+            <span className="material-symbols-outlined" style={{ fontSize: '16px' }} aria-hidden="true">{all ? 'delete' : 'select_all'}</span>
             {all ? t('Clear', '清除') : t('Select all', '全選')}
           </button>
         )}
