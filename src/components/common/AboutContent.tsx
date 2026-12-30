@@ -14,7 +14,8 @@ const AboutContent: React.FC = () => {
   const c = useSiteContent()
   const quote = c('about.quote')
   return (
-    <div className="space-y-8">
+    // 手機（InfoPage）上距 17：第一行字跟另外兩個分頁的段落標題（56px 一列、字置中）同高（2026-12-30 Bernard）
+    <div className="space-y-8 max-md:pt-4.25">
       <div className="space-y-4">
         {zipLines(c('about.paragraphs')).map((p, i) => (
           <p key={i} className="text-xs text-white leading-relaxed">{t(p.en, p.zh)}</p>

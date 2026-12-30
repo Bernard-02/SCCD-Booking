@@ -62,6 +62,17 @@
 .dialog-closing { animation: dialogFadeOut 0.2s ease-in forwards; pointer-events: none; }
 .dialog-closing .dialog-box { animation: dialogScaleOut 0.2s ease-in forwards; }
 
+/* 手機的操作面板（ConfirmDialog 的 sheet）：從底部滑上來、關掉滑下去 */
+@keyframes sheetIn { from { transform: translateY(100%); } }
+@keyframes sheetOut { to { transform: translateY(100%); } }
+@media (max-width: 767px) {
+  .dialog-box.dialog-sheet { animation: sheetIn 0.3s ease-out; }
+  .dialog-closing .dialog-sheet { animation: sheetOut 0.2s ease-in forwards; }
+}
+@media (max-width: 767px) and (prefers-reduced-motion: reduce) {
+  .dialog-box.dialog-sheet, .dialog-closing .dialog-sheet { animation: none; }
+}
+
 /* 下拉／彈出選單（2026-12-15 Bernard：原本直接 pop 出來、直接收）：開＝從觸發鈕那一角由 90% 放大淡入，關＝縮回去（hooks/useDialogExit 的 usePopExit，時間要跟它一樣）。
    起點各處給 origin-*（往下開靠右＝origin-top-right…；Select 依清單往上／下、對齊左／右算）。系統設定減少動態時不播、關掉直接消失 */
 @keyframes popIn { from { opacity: 0; scale: 0.9; } }
@@ -121,6 +132,14 @@ html[data-slide]::view-transition-new(root) {
   /* 底下那一頁被推到左邊（2026-12-12 Bernard）：同 iOS 只退 30%，比上面那頁慢，看起來是被蓋上來的那頁推走；返回時從左邊回來 */
   html[data-slide="push"]::view-transition-old(root) { animation: pushedLeft 0.3s ease-out forwards; }
   html[data-slide="pop"]::view-transition-new(root) { animation: backFromLeft 0.3s ease-in; }
+}
+/* 從清單推進來的是蓋滿全螢幕的明細（slidePage 的 cover）：底部分頁列跟著整頁走；#root 不另外移，免得跟整頁的動畫疊在一起 */
+html[data-cover] nav { view-transition-name: none !important; }
+html[data-cover] #root { translate: none !important; transition: none !important; }
+/* 設備明細（EquipmentGrid，手機）：同一頁上蓋一層、不是換頁，所以底下那頁直接移，跟明細一起 0.3 秒；手機返回手勢收起來也有 */
+@media (prefers-reduced-motion: no-preference) {
+  #root { transition: translate 0.3s ease-out; }
+  html[data-detail] #root { translate: -30% 0; }
 }
 @keyframes pushedLeft {
   to { transform: translateX(-30%); }

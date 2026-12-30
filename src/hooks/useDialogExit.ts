@@ -5,7 +5,7 @@
  * 複製出來的沒有事件、inert，點不到也按不到。動畫在 css/animations.css 的 .dialog-*／.pop-*。
  * 用法：彈窗＝背景那層 ref={useDialogExit()}＋class dialog-backdrop，框加 class dialog-box；
  * 下拉／彈出選單（2026-12-15 Bernard：收起也要縮回去）＝清單那層 ref={usePopExit()}＋class pop-in。
- * 放回原位而不是 body：沒 portal、用 absolute 定位的選單（Footer 連結、已選日期）放到 body 會跑位。
+ * 放回原位而不是 body：沒 portal、用 absolute 定位的選單（Footer 連結）放到 body 會跑位。
  */
 
 import { useCallback, useRef } from 'react'

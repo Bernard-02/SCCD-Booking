@@ -4,6 +4,7 @@
  */
 
 import React, { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { BTN, TAP } from './btn'
 
 /**
@@ -48,7 +49,8 @@ const Toast: React.FC<ToastProps> = ({ message, onClose, duration = 3000, type =
 
   // 樣式全部交給 css/common.css 的 .toast 系列（含 show/error 狀態與手機版），這裡只切 class。
   // role：讀屏會唸出來（錯誤用 alert 立刻插話，其餘 status 等目前的話唸完）
-  return (
+  // 掛在 body：手機明細頁（DetailPage）開著時整頁會位移，留在頁面裡會跟著移、被明細蓋住
+  return createPortal(
     <div role={type === 'error' ? 'alert' : 'status'} className={`toast ${show ? 'show' : ''} ${type === 'error' ? 'error' : ''} ${undo ? 'flex items-center gap-4' : ''}`}>
       <p>{trimPunct(message)}</p>
       {undo && (
@@ -62,7 +64,8 @@ const Toast: React.FC<ToastProps> = ({ message, onClose, duration = 3000, type =
           <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>undo</span>
         </button>
       )}
-    </div>
+    </div>,
+    document.body
   )
 }
 

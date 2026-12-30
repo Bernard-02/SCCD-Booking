@@ -1,5 +1,5 @@
 /**
- * InfoDialog 組件：左側分頁、右側內容，不換頁。點右上角 close 或背景 / ESC 皆可關閉。
+ * InfoDialog 組件（桌機；手機改成整頁推進來的 InfoPage，2026-12-29 Bernard）：左側分頁、右側內容，不換頁。點右上角 close 或背景 / ESC 皆可關閉。
  * Header 的 Info icon（INFO_TABS：使用教學／系學會／關於）、訂單頁的使用說明（押金與歸還／延期規則，2026-12-18 Bernard）都用這個；
  * 新的「好幾類說明」照這個，傳自己的 tabs。
  */
@@ -56,15 +56,15 @@ function InfoDialog<T extends string>({ tabs, tab, onTabChange, onClose, fit = f
     >
       {/* 對話框容器：固定高度（fit＝跟著最高的那頁），切分頁時不跳動 */}
       <div
-        className={`dialog-box bg-gray-darker border-[1.5px] border-gray-mid rounded-2xl max-w-4xl w-full mx-4 ${fit ? 'max-h-[85dvh]' : 'h-[85dvh]'} flex flex-col md:flex-row relative overflow-hidden`}
+        className={`dialog-box bg-gray-darker border-[1.5px] border-gray-mid rounded-2xl max-w-4xl w-full mx-4 ${fit ? 'max-h-[85dvh]' : 'h-[85dvh]'} flex relative overflow-hidden`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* 右上：關閉 X（與右側標題同在距頂 24px；z-20 蓋過 sticky 標題） */}
         <CloseButton onClick={onClose} label={t('Close', '關閉')} className="absolute top-6 right-6 z-20" />
 
-        {/* 左：分頁膠囊（共用 navItemCls，無 icon）；桌機寬度跟最長的分頁走（min 200px，英文 Student Association 較長；fit 不設下限，2026-12-18 Bernard）；手機版分頁橫排在上，右側留位給 X */}
-        <div className={`p-6 pr-16 md:pr-6 ${fit ? '' : 'md:min-w-[200px]'} flex-shrink-0 border-b md:border-b-0 md:border-r border-gray-mid`}>
-          <nav className="inline-flex md:flex-col gap-1 max-md:flex max-md:overflow-x-auto" role="tablist">
+        {/* 左：分頁膠囊（共用 navItemCls，無 icon）；桌機寬度跟最長的分頁走（min 200px，英文 Student Association 較長；fit 不設下限，2026-12-18 Bernard） */}
+        <div className={`p-6 ${fit ? '' : 'min-w-[200px]'} flex-shrink-0 border-r border-gray-mid`}>
+          <nav className="inline-flex flex-col gap-1" role="tablist">
             {tabs.map(item => (
               <button
                 key={item.id}

@@ -31,17 +31,19 @@ export const pageReady = () => {
   ready = undefined
 }
 
-export const slidePage = (dir: 'push' | 'pop', go: () => void) => {
+/** cover＝推進來的是蓋滿全螢幕的明細頁（從清單點品項）：底部分頁列跟著整頁一起推，不自己留在原位 */
+export const slidePage = (dir: 'push' | 'pop', go: () => void, cover = false) => {
   if (!document.startViewTransition) return go()
   const root = document.documentElement
   if (root.dataset.slide) return // 上一次還在播（連點）
   root.dataset.slide = dir
+  root.toggleAttribute('data-cover', cover)
   const vt = document.startViewTransition(() => new Promise<void>(resolve => {
     // 等新頁的這段時間畫面是凍住的：1 秒還沒好（網路慢、頁面還沒載完）就不播動畫、直接換
     const giveUp = setTimeout(() => { vt.skipTransition(); resolve() }, 1000)
     ready = () => { clearTimeout(giveUp); resolve() }
     go()
   }))
-  const done = () => { delete root.dataset.slide }
+  const done = () => { delete root.dataset.slide; root.removeAttribute('data-cover') }
   vt.finished.then(done, done)
 }

@@ -78,7 +78,7 @@
   color: var(--color-black);
   padding: 0.75rem 1rem; /* 上下 0.75 / 左右 1 */
   border-radius: 0.5rem; /* 8px（lg）：同按鈕（2026-11-01 自 12px 改） */
-  z-index: 2000; /* 提高層級確保在最上層 (高於 Header 的 1000) */
+  z-index: 10000; /* 在彈窗（9999）上：彈窗裡操作的提示才看得到 */
   opacity: 0;
   pointer-events: none;
   transition: transform 0.4s cubic-bezier(0.25, 0.46, 0.45, 0.94), opacity 0.4s cubic-bezier(0.25, 0.46, 0.45, 0.94);
@@ -126,6 +126,11 @@
     translate: none;
     transform: translateY(1rem);
   }
+
+  /* 設備明細開著時底部是數量＋加入清單兩排（140px），再往上，才不會蓋住 − ＋ */
+  html[data-detail] .toast { bottom: calc(140px + var(--gutter)); }
+  /* 操作面板開著時底部是按鈕，提示改到最上面；正在關的不算，加入成功的提示才會直接出現在平常的位置 */
+  body:has(.dialog-backdrop:not(.dialog-closing) .dialog-sheet) .toast { top: var(--gutter); bottom: auto; }
 
   .toast.show {
     transform: none;

@@ -25,7 +25,7 @@ const Section: React.FC<{ en: string; zh: string; defaultOpen?: boolean; childre
         type="button"
         onClick={() => setOpen(o => !o)}
         aria-expanded={open}
-        className="md:hidden w-full min-h-11 py-2 flex items-center justify-between gap-3 text-left text-xs text-white cursor-pointer"
+        className="md:hidden w-full min-h-14 py-2 flex items-center justify-between gap-3 text-left text-xs text-white cursor-pointer"
       >
         {t(en, zh)}
         <span className={`material-symbols-outlined flex-shrink-0 transition-transform duration-300 ${open ? 'rotate-180' : ''}`}>expand_more</span>
