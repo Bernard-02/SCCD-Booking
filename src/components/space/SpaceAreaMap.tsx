@@ -11,11 +11,13 @@ import { useT } from '../../stores/langStore'
 import { useAreaName } from '../../services/contentService'
 import { usePopExit } from '../../hooks/useDialogExit'
 import { AREA_SUBCATEGORY as areaToSubCategory } from '../cart/cartHelpers'
+import { useIsMobile } from '../../hooks/useIsMobile'
 
 // --- CONSTANTS ---
 
 // 平面圖 SVG 的內容留一份（2026-12-18 Bernard：再進空間頁不用重抓，第一個畫面就有地圖）
 let svgCache: string | null = null
+const MOBILE_BLOCK_SIZE = 44
 
 
 // 區域對應 (大區塊)
@@ -83,12 +85,14 @@ const SpaceAreaMap: React.FC<SpaceAreaMapProps> = ({
   onPartialClick
 }) => {
   const t = useT()
+  const mobile = useIsMobile()
   const areaName = useAreaName()
   // 區塊定義（id → 區域）來自 Supabase space_blocks；佔用狀態由 rentedBlocks prop 傳入
   const blocksData = useSpaceBlocks();
   const closedIds = useClosedSpaceIds();
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const originalViewBox = useRef<string | null>(null)
   const [svgContent, setSvgContent] = useState<string | null>(svgCache);
   const [svgElement, setSvgElement] = useState<SVGSVGElement | null>(null);
   const tipExit = usePopExit() // 提示框消失時縮回去
@@ -128,10 +132,13 @@ const SpaceAreaMap: React.FC<SpaceAreaMapProps> = ({
     const svg = containerRef.current.querySelector('svg');
 
     if (svg) {
+      originalViewBox.current = svg.getAttribute('viewBox')
       svg.style.width = '100%';
       svg.style.height = 'auto';
       svg.style.maxHeight = '100%';
       svg.style.display = 'block';
+      // 比框矮＝上下置中，比框高（手機選了區）＝從頂端排、在框裡捲。用 auto margin 不用 items-center：置中的東西比框高時上半截會捲不到
+      svg.style.margin = 'auto 0';
       svg.id = 'area-booking-svg';
       svg.style.transition = 'transform 0.5s ease-in-out';
       svg.style.transformOrigin = 'center center';
@@ -142,6 +149,84 @@ const SpaceAreaMap: React.FC<SpaceAreaMapProps> = ({
       setSvgElement(svg);
     }
   }, [svgContent]);
+
+  // 手機換區：地圖從原本的位置移動＋放大過去，不是直接跳到新的一區（2026-12-25 Bernard）。
+  // 桌機本來就是 transform 的 transition；手機是改 viewBox 與高度（下面那個 effect），沒有東西可以 transition，所以用 FLIP：
+  // 這裡先記下換之前地圖在畫面上的位置，版面換好後（再下面的 effect）從舊位置 transition 到新位置。系統設定減少動態時直接換
+  const zoomFrom = useRef<DOMMatrix | null>(null)
+  useLayoutEffect(() => {
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    zoomFrom.current = mobile && !still ? svgElement?.getScreenCTM() ?? null : null
+    if (containerRef.current) containerRef.current.scrollTop = 0 // 換區捲回最上面，不停在上一區捲到的位置
+  }, [selectedSubCategory]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 手機選區時裁出該區的範圍，讓格子盡量接近 44px，並將地圖控制在畫面寬度內。
+  useLayoutEffect(() => {
+    const container = containerRef.current
+    if (!svgElement || !container || !originalViewBox.current) return
+    svgElement.setAttribute('viewBox', originalViewBox.current)
+    svgElement.style.height = 'auto'
+    svgElement.style.maxHeight = '100%'
+    svgElement.style.overflow = ''
+    if (!mobile || !selectedSubCategory) return
+
+    const groups = Object.entries(areaMapping).flatMap(([id, area]) => {
+      if (area.subCategoryId !== selectedSubCategory) return []
+      const group = svgElement.querySelector<SVGGraphicsElement>('#' + id)
+      return group ? [group.getBBox()] : []
+    })
+    if (!groups.length) return
+
+    const x1 = Math.min(...groups.map(box => box.x))
+    const y1 = Math.min(...groups.map(box => box.y))
+    const x2 = Math.max(...groups.map(box => box.x + box.width))
+    const y2 = Math.max(...groups.map(box => box.y + box.height))
+    if (x2 <= x1 || y2 <= y1) return
+
+    const blockSizes = Object.entries(blocksData).flatMap(([id, block]) => {
+      if (areaToSubCategory[block.area] !== selectedSubCategory) return []
+      const node = svgElement.querySelector<SVGGraphicsElement>('#' + id)
+      if (!node) return []
+      const { width, height } = node.getBBox()
+      return width > 0 && height > 0 ? [Math.min(width, height)] : []
+    }).sort((a, b) => a - b)
+    const typicalBlock = blockSizes[Math.floor(blockSizes.length / 2)] ?? (x2 - x1) / 6
+    const gutter = typicalBlock * 0.25
+
+    const fit = () => {
+      const width = container.clientWidth
+      if (!width) return
+      const viewWidth = Math.max(x2 - x1 + gutter * 2, width * typicalBlock / MOBILE_BLOCK_SIZE)
+      const viewHeight = y2 - y1 + gutter * 2
+      svgElement.setAttribute('viewBox', [x1 - (viewWidth - (x2 - x1)) / 2, y1 - gutter, viewWidth, viewHeight].join(' '))
+      svgElement.style.height = width * viewHeight / viewWidth + 'px'
+      svgElement.style.maxHeight = 'none'
+      // 裁掉的部分照樣畫出來（外面的框會切）：移動放大的過程看得到整張地圖，不是只有這一區憑空出現
+      svgElement.style.overflow = 'visible'
+    }
+    fit()
+    const observer = new ResizeObserver(fit)
+    observer.observe(container)
+    return () => observer.disconnect()
+  }, [svgElement, mobile, selectedSubCategory, blocksData])
+
+  // FLIP 的後半：新版面排好了，先套一個「看起來跟換之前一模一樣」的 transform，再 transition 回沒有 transform
+  useLayoutEffect(() => {
+    const from = zoomFrom.current
+    zoomFrom.current = null
+    if (!svgElement || !from) return
+    svgElement.style.transition = 'none' // 上一次還沒跑完的先停掉，量的才是新版面本身的位置
+    svgElement.style.transform = 'none'
+    const to = svgElement.getScreenCTM()
+    if (to) {
+      const box = svgElement.getBoundingClientRect()
+      const cx = box.left + box.width / 2, cy = box.top + box.height / 2 // transform-origin 在中心
+      svgElement.style.transform = new DOMMatrix().translate(-cx, -cy).multiply(from).multiply(to.inverse()).translate(cx, cy).toString()
+      svgElement.getBoundingClientRect() // 讓瀏覽器先吃到起點，下面改回 none 才會有 transition
+    }
+    svgElement.style.transition = 'transform 0.5s ease-in-out'
+    svgElement.style.transform = 'none'
+  }, [selectedSubCategory]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Effect for ALL SVG interactions (zooming, dimming, styling, event listeners)；layout effect 見上面 2.
   useLayoutEffect(() => {
@@ -160,6 +245,11 @@ const SpaceAreaMap: React.FC<SpaceAreaMapProps> = ({
 
     const blockElements = svgElement.querySelectorAll('g[id], path[id], rect[id], polygon[id], circle[id]');
     blockElements.forEach(el => {
+      if (el.hasAttribute('data-map-keyboard')) {
+        for (const attribute of ['data-map-keyboard', 'tabindex', 'role', 'aria-label', 'aria-pressed', 'aria-haspopup']) {
+          el.removeAttribute(attribute)
+        }
+      }
       el.classList.remove('area-block', 'is-available', 'is-selected', 'is-rented', 'is-partial', 'is-interactive', 'is-disabled', 'is-closed');
       (el as HTMLElement).style.opacity = '1';
       (el as HTMLElement).style.cursor = ''; // 外層設的區域 pointer 不能帶進放大狀態
@@ -186,7 +276,8 @@ const SpaceAreaMap: React.FC<SpaceAreaMapProps> = ({
 
       // a) Apply zoom transform
       const areaKey = subCategoryToAreaKey[selectedSubCategory];
-      if (areaKey && zoomConfigs[areaKey]) {
+      if (mobile) svgElement.style.transform = 'none';
+      else if (areaKey && zoomConfigs[areaKey]) {
         const config = zoomConfigs[areaKey];
         svgElement.style.transform = `scale(${config.scale}) translate(${config.translateX}%, ${config.translateY}%)`;
       }
@@ -261,6 +352,20 @@ const SpaceAreaMap: React.FC<SpaceAreaMapProps> = ({
               else onBlockSelect?.(blockId);
             };
             addEventListener(blockElement, 'click', clickHandler);
+            if (mobile) {
+              blockElement.setAttribute('data-map-keyboard', '')
+              blockElement.setAttribute('tabindex', '0')
+              blockElement.setAttribute('role', 'button')
+              blockElement.setAttribute('aria-label', blockId)
+              if (isPartial && !isInCart) blockElement.setAttribute('aria-haspopup', 'dialog')
+              else blockElement.setAttribute('aria-pressed', String(isInCart || isSelectedButNotInCart))
+              addEventListener(blockElement, 'keydown', e => {
+                const { key, repeat } = e as KeyboardEvent
+                if (repeat || (key !== 'Enter' && key !== ' ')) return
+                e.preventDefault()
+                clickHandler(e)
+              })
+            }
           }
         }
       });
@@ -334,27 +439,22 @@ const SpaceAreaMap: React.FC<SpaceAreaMapProps> = ({
         }
       });
     }
-  }, [svgElement, selectedSubCategory, onAreaClick, onBlockSelect, selectedBlocks, rentedBlocks, cartBlocks, partialBlocks, onPartialClick, blocksData, closedIds]);
+  }, [svgElement, selectedSubCategory, onAreaClick, onBlockSelect, selectedBlocks, rentedBlocks, cartBlocks, partialBlocks, onPartialClick, blocksData, closedIds, mobile]);
 
 
   return (
     <>
       <div
         ref={containerRef}
-        className="w-full h-full flex items-center justify-center"
-        style={{ overflow: 'hidden' }}
+        // 手機選了區：地圖比框高，在這個框裡上下捲，不帶動外面的頁面。class 不跟著選的區變：換區的動畫要先量到換之前的位置
+        className="flex h-full w-full items-center justify-center overflow-hidden max-md:touch-pan-y max-md:overflow-y-auto max-md:overscroll-contain"
       >
-        {/* 只在 SVG 還沒載入時顯示 loading */}
-        {!svgContent && (
-          <div className="text-gray-light text-center">
-            <p>{t('Loading floor plan...', '載入平面圖中...')}</p>
-          </div>
-        )}
+        {!svgContent && <p className="text-center text-gray-light">{t('Loading floor plan...', '載入平面圖中...')}</p>}
       </div>
 
       {/* 滑進一區出現、離開消失：同下拉選單的縮放（pop-in／usePopExit，2026-12-15 Bernard），起點＝左上角（貼著游標那一角）。
           相鄰的區之間移動只換內容、不重播 */}
-      {tooltip.visible && !selectedSubCategory && (
+      {!mobile && tooltip.visible && !selectedSubCategory && (
         <div
           ref={tipExit}
           className="pop-in origin-top-left fixed pointer-events-none z-50 bg-black/80 rounded-xl px-4 py-3 min-w-[200px]"
