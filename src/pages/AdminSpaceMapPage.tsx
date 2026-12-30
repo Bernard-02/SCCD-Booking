@@ -65,8 +65,9 @@ const AdminSpaceMapPage: React.FC = () => {
       svg.style.height = '100%'
       svg.style.display = 'block'
       svg.setAttribute('preserveAspectRatio', 'xMidYMid meet') // 地圖在欄內置中（2026-11-02 自靠左改）
-      // 格子編號是疊在格子上面的獨立 path：讓滑鼠事件穿透，hover 到編號也算 hover 到格子（游標與點擊才準）
-      svg.querySelectorAll<SVGElement>('path.cls-2, path.cls-3').forEach(l => { l.style.pointerEvents = 'none' })
+      // 格子都是 rect／polygon，path 只有編號與外框線（編號有黃、白、灰、黑四種，黑的沒有 class，不能用 class 挑）：
+      // 一律讓滑鼠事件穿透，點格子的任何地方（含編號）都算點到格子
+      svg.querySelectorAll<SVGElement>('path').forEach(l => { l.style.pointerEvents = 'none' })
       setSvgElement(svg)
     }
   }, [svgContent])
