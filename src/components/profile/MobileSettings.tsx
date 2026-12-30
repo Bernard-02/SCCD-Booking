@@ -52,7 +52,7 @@ const MobileSettings = ({ view, hasBackend, onBackend, onLogout }: MobileSetting
           <a key={href} href={href} target="_blank" rel="noopener noreferrer" className={`${ROW} text-white no-underline hover:opacity-50`}>
             <span className="material-symbols-outlined" style={ICON}>{icon}</span>
             <span className="flex-1">{t(en, zh)}</span>
-            <span className="material-symbols-outlined text-gray-light" style={{ fontSize: '18px' }}>arrow_outward</span>
+            <span className="material-symbols-outlined text-gray-light" style={{ fontSize: '16px' }}>arrow_outward</span>
           </a>
         ))}
       </div>

@@ -26,6 +26,8 @@ import { navItemCls, NAV_ITEM } from '../components/common/navItem'
 import Toast from '../components/common/Toast'
 import ConfirmDialog from '../components/common/ConfirmDialog'
 import InfoDialog, { type InfoDialogTab } from '../components/common/InfoDialog'
+import InfoPage from '../components/common/InfoPage'
+import { useDetailPage } from '../components/common/DetailPage'
 import { NumberedList } from '../components/common/SectionsContent'
 import { changePassword, fetchBackendAccess, updateMyPhone } from '../services/authService'
 import { fetchMyOrders, extendMyOrderPartial, fetchClosedDates, fetchDutySlots, modifyMyOrder, changeMyPickup, cancelMyOrder, penaltyOwed } from '../services/ordersService'
@@ -102,7 +104,7 @@ const ProfilePage: React.FC = () => {
       <main className="flex-1 pt-[calc(var(--gutter)+4rem)] max-md:pt-[calc(var(--gutter)+3rem)] flex flex-col overflow-hidden">
         <div className="container h-full flex flex-col">
           {/* 左右分割佈局 */}
-          <div className="flex flex-1 overflow-hidden pt-4 pb-4 max-md:flex-col max-md:pt-0">
+          <div className="flex flex-1 overflow-hidden pt-4 pb-4 max-md:flex-col max-md:pt-0 max-md:-mt-1">
             {/* 左側：功能選單（佔 3）。手機不顯示：分頁在底部分頁列，後台與登出在 MobileSettings */}
             <div className="w-[30%] max-md:hidden flex-shrink-0 pr-3 flex flex-col items-start">
               {/* 選中的分頁＝白底黑字圓角矩形（同訂單卡片展開時的反白）；inline-flex＝各項同寬、以最長的為準；
@@ -133,8 +135,9 @@ const ProfilePage: React.FC = () => {
             </div>
 
             {/* 右側：內容區域 */}
-            <div className="flex-1 min-h-0 pl-12 pr-6 max-md:pl-0 max-md:pr-0 overflow-y-auto">
-              <div id="content-area">
+            {/* 捲動區往上多 4px、內容再補回來：最上面那列的鍵盤焦點框（外擴 4px）才不會被切掉。訂單頁補在黏住的那列上 */}
+            <div className="flex-1 min-h-0 md:-mt-1 pl-12 pr-6 max-md:pl-0 max-md:pr-0 overflow-y-auto">
+              <div id="content-area" className={currentSection === 'history' ? '' : 'pt-1'}>
                 {/* 手機內頁的標題：Header 的返回箭頭下面一列、靠左（同通知頁）。標題到第一行字都是 24px：語言／其他連結的列自己上面有 12px */}
                 {view && <h1 className={`text-white text-md ${view === 'info' ? 'mb-6' : 'mb-3'}`}>{t(...ME_VIEWS[view])}</h1>}
                 {/* 根據當前選擇的section渲染內容 */}
@@ -170,23 +173,26 @@ const USER_GUIDE = [
   { en: 'On the return date, please present this receipt at the SA to retrieve your deposit.', zh: '歸還日到期時，憑藉此收據至系學會索取押金。' }
 ]
 
+// 手機（InfoPage）第一行字跟 Header ⓘ「說明」頁的段落標題同高（2026-12-30 Bernard；同 AboutContent）
+const GUIDE_TOP = 'max-md:pt-4.25'
+
 // 延期規則（2026-12-13 Bernard）：同延期視窗右上角 ⓘ 那份，文字從 site_content 讀（後台「文字內容」可改）
 const ExtendGuide: React.FC = () => {
   const t = useT()
   const content = useSiteContent()
   const example = content('extend.example')
   return (
-    <>
+    <div className={GUIDE_TOP}>
       <NumberedList items={zipLines(content('extend.rules'))} />
       <p className="text-xs text-gray-light leading-relaxed mt-4">{t(example.en, example.zh)}</p>
-    </>
+    </div>
   )
 }
 
 // 使用說明視窗：同 Header 的 ⓘ（InfoDialog），左邊分類、右邊內容（2026-12-18 Bernard，原本兩段疊在一個確認框裡）
 type GuideTab = 'deposit' | 'extend'
 const GUIDE_TABS: InfoDialogTab<GuideTab>[] = [
-  { id: 'deposit', en: 'Deposit & return', zh: '押金與歸還', Content: () => <NumberedList items={USER_GUIDE} /> },
+  { id: 'deposit', en: 'Deposit & return', zh: '押金與歸還', Content: () => <div className={GUIDE_TOP}><NumberedList items={USER_GUIDE} /></div> },
   { id: 'extend', en: 'Extension rules', zh: '延期規則', Content: ExtendGuide },
 ]
 
@@ -214,7 +220,9 @@ const RentalHistorySection: React.FC = () => {
   const [isExtendDialogOpen, setIsExtendDialogOpen] = useState(false)
   const [extendingReceipt, setExtendingReceipt] = useState<Receipt | null>(null)
   const [openOrder, setOpenOrder] = useState<string | null>(null) // accordion：一次展開一張
-  const [guideTab, setGuideTab] = useState<GuideTab | null>(null) // null＝使用說明關著
+  const [guideTab, setGuideTab] = useState<GuideTab | null>(null) // null＝使用說明關著（桌機）
+  const isMobile = useIsMobile()
+  const guidePage = useDetailPage(undefined, 'guide') // 手機：整頁推進來
   const [printing, setPrinting] = useState<Receipt | null>(null)  // 正在產生 PDF 的收據
   // 搜尋＋篩選（2026-12-06 Bernard）：搜尋比對單號、品項名稱（中英）、日期、使用原因；篩選＝種類、狀態（多選，沒選＝全部）、月份（借用期間碰到那個月）
   const [query, setQuery] = useState('')
@@ -686,7 +694,7 @@ const RentalHistorySection: React.FC = () => {
     <div>
       {/* 上面一列：搜尋框＋篩選鈕＋使用說明（2026-12-06 Bernard：搜尋在說明左邊，桌機手機同）；捲動時 sticky 黏在頂部，黑底＋pb 蓋住捲上來的訂單卡。
           篩選鈕點了往下彈出選單（FilterMenu，2026-12-07 Bernard：同後台的下拉），第一層種類／狀態／月份，點進去勾選；有篩選時標粉點。使用說明點了開彈窗（同 Header 的 ⓘ：左邊分類、右邊內容） */}
-      <div className="sticky top-0 z-10 bg-black pb-6">
+      <div className="sticky top-0 z-10 bg-black pt-1 pb-6">
         <div className="flex items-center justify-end gap-2">
           <SearchBox value={query} onChange={setQuery} placeholder={t('Search orders', '搜尋訂單')} className="w-56 max-md:flex-1 max-md:min-w-0" />
           <FilterMenu
@@ -705,7 +713,7 @@ const RentalHistorySection: React.FC = () => {
           />
           <button
             type="button"
-            onClick={() => setGuideTab('deposit')}
+            onClick={e => isMobile ? guidePage.open('deposit', e.currentTarget) : setGuideTab('deposit')}
             className={`flex items-center gap-2 ml-4 max-md:ml-2 text-sm text-white whitespace-nowrap ${BTN}`}
           >
             <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>menu_book</span>
@@ -713,7 +721,9 @@ const RentalHistorySection: React.FC = () => {
           </button>
         </div>
       </div>
-      <InfoDialog tabs={GUIDE_TABS} tab={guideTab} onTabChange={setGuideTab} onClose={() => setGuideTab(null)} fit />
+      {isMobile
+        ? <InfoPage detail={guidePage} tabs={GUIDE_TABS} title={t('User Guide', '使用說明')} />
+        : <InfoDialog tabs={GUIDE_TABS} tab={guideTab} onTabChange={setGuideTab} onClose={() => setGuideTab(null)} fit />}
 
       {/* 所有訂單 */}
       {allReceipts === null ? null : allReceipts.length === 0 ? (
@@ -871,8 +881,8 @@ const ProfileDataSection: React.FC<{ part?: 'status' | 'fields' | 'none' }> = ({
       {/* 帳號狀態區塊（英上中下）：停權＞逾期警示（第 2-6 級）＞正常（第 1 級） */}
       {/* 標題與說明之間 16px（gap，不在標題上寫 mb）。
           彈窗那種卡片（gray-darker 底、1.5px 框、16px 圓角、內距 24px），右邊一個大 icon，下面不畫分隔線、隔 40px＝欄位每排的間距（2026-12-04 Bernard）。
-          手機同一張卡片（2026-12-06 Bernard，原本置中、沒卡片和 icon），內距 20、icon 間距 16（正常狀態的說明 375 寬才放得下一行）；下面隔 12px＋選單列自己的 12px＝24px 到第一行字 */}
-      <div className={`account-status-section items-center gap-6 p-6 mb-10 max-md:gap-4 max-md:p-5 max-md:mb-3 bg-gray-darker border-[1.5px] border-gray-mid rounded-2xl ${part && part !== 'status' ? 'hidden' : 'flex'}`}>
+          手機同一張卡片（2026-12-06 Bernard，原本置中、沒卡片和 icon），內距 20、icon 間距 16（正常狀態的說明 375 寬才放得下一行）；下面隔 12px＋選單列自己的 12px＝24px 到第一行字；上面多 16＝離 Header 的 icon 40px（2026-12-30 Bernard） */}
+      <div className={`account-status-section items-center gap-6 p-6 mb-10 max-md:gap-4 max-md:p-5 max-md:mt-4 max-md:mb-3 bg-gray-darker border-[1.5px] border-gray-mid rounded-2xl ${part && part !== 'status' ? 'hidden' : 'flex'}`}>
       <div className="flex-1 min-w-0 flex flex-col gap-4">
         {isSuspended ? (
           <>

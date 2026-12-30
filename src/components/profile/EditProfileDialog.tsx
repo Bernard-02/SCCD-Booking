@@ -5,7 +5,7 @@
  * onConfirm 回傳結果，失敗時在對話框內顯示錯誤、不關閉。
  */
 
-import { BTN, DIALOG_CTA } from '@/components/common/btn'
+import { BTN, DIALOG_CTA, DIALOG_STACK, DIALOG_STACK_BTN } from '@/components/common/btn'
 import CloseButton from '../common/CloseButton'
 import React, { useState, useEffect } from 'react'
 import { useDialogExit } from '@/hooks/useDialogExit'
@@ -120,9 +120,10 @@ const EditProfileDialog: React.FC<EditProfileDialogProps> = ({
         className="dialog-box relative bg-gray-darker border-[1.5px] border-gray-mid max-w-md w-full mx-4 flex flex-col rounded-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <CloseButton onClick={onCancel} label={t('Close', '關閉')} className="absolute top-6 right-6" />
+        {/* 手機內距 16px（同 ConfirmDialog，2026-12-25 Bernard） */}
+        <CloseButton onClick={onCancel} label={t('Close', '關閉')} className="absolute top-6 right-6 max-md:top-3.5 max-md:right-4" />
         {/* 標題 */}
-        <div className="px-6 pt-6 pr-14">
+        <div className="px-6 pt-6 pr-14 max-md:pl-4 max-md:pt-4 max-md:pr-12">
           <h2 className="font-english text-sm text-white font-normal">
             {isPassword ? t('Change Password', '修改密碼') : currentPhone ? t('Change Phone', '修改手機號碼') : t('Phone Number', '填寫手機號碼')}
           </h2>
@@ -130,7 +131,7 @@ const EditProfileDialog: React.FC<EditProfileDialogProps> = ({
         </div>
 
         {/* 表單 */}
-        <div className="px-6 pt-4 pb-6 space-y-4">
+        <div className="px-6 pt-4 pb-6 max-md:px-4 max-md:pb-4 space-y-4">
           {isPassword ? (
             <>
               <div>
@@ -200,10 +201,10 @@ const EditProfileDialog: React.FC<EditProfileDialogProps> = ({
         </div>
 
         {/* 按鈕（沒有橫線、儲存是實心鈕） */}
-        <div className="px-6 pb-6 flex justify-end items-center gap-6">
+        <div className={`px-6 pb-6 max-md:px-4 max-md:pb-2 flex justify-end items-center gap-6 ${DIALOG_STACK}`}>
           <button
             onClick={onCancel}
-            className={`text-gray-light ${BTN}`}
+            className={`text-gray-light ${BTN} ${DIALOG_STACK_BTN}`}
           >
             <span className="font-english text-xs">
               {t('Cancel', '取消')}
@@ -212,7 +213,7 @@ const EditProfileDialog: React.FC<EditProfileDialogProps> = ({
           <button
             onClick={handleSubmit}
             disabled={submitting}
-            className={`${DIALOG_CTA} bg-white ${BTN}`}
+            className={`${DIALOG_CTA} bg-white ${BTN} ${DIALOG_STACK_BTN}`}
           >
             <span className="font-english text-xs">
               {t('Save', '儲存')}

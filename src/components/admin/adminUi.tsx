@@ -7,6 +7,9 @@
 import { BADGE, BTN, BTN_INVERT, BTN_OUTLINE, BTN_TOOL, CHIP, DIALOG_CTA, TAP } from '@/components/common/btn'
 import { NAV_HOVER } from '@/components/common/navItem'
 import CloseButton from '../common/CloseButton'
+import BottomSheet from '../common/BottomSheet'
+import { useIsMobile } from '../../hooks/useIsMobile'
+import { useT } from '../../stores/langStore'
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useDialogExit, usePopExit } from '@/hooks/useDialogExit'
 import { useEscClose } from '@/hooks/useEscClose'
@@ -282,13 +285,13 @@ export const SelectControls: React.FC<{
       </button>
     ))}
     <button onClick={onExit} className={textBtn(false)}>
-      <span className="material-symbols-outlined opacity-70" style={{ fontSize: '18px' }} aria-hidden="true">undo</span>
+      <span className="material-symbols-outlined opacity-70" style={{ fontSize: '16px' }} aria-hidden="true">undo</span>
       取消
     </button>
   </div>
 ) : (
   <button onClick={onEnter} className={textBtn(false)}>
-    <span className="material-symbols-outlined opacity-70" style={{ fontSize: '18px' }} aria-hidden="true">check_box</span>
+    <span className="material-symbols-outlined opacity-70" style={{ fontSize: '16px' }} aria-hidden="true">check_box</span>
     選取
   </button>
 )
@@ -323,12 +326,13 @@ export const FormDialog: React.FC<{
         className={`dialog-box relative bg-gray-darker border-[1.5px] border-gray-mid ${wide ? 'max-w-2xl' : 'max-w-lg'} w-full mx-4 rounded-2xl max-md:max-h-[calc(100dvh-2rem)] max-md:overflow-y-auto`}
         onClick={e => e.stopPropagation()}
       >
-        <CloseButton onClick={onCancel} className="absolute top-6 right-6" />
-        <div className="px-6 pt-6 pr-14">
+        {/* 手機內距 16px（同 ConfirmDialog，2026-12-25 Bernard） */}
+        <CloseButton onClick={onCancel} className="absolute top-6 right-6 max-md:top-3.5 max-md:right-4" />
+        <div className="px-6 pt-6 pr-14 max-md:pl-4 max-md:pt-4 max-md:pr-12">
           <h2 className="text-sm text-white font-normal">{title}</h2>
         </div>
-        <div className="px-6 pt-5 pb-6 flex flex-col gap-4">{children}</div>
-        <div className="px-6 pb-6 flex justify-end items-center gap-6 text-xs">
+        <div className="px-6 pt-5 pb-6 max-md:px-4 max-md:pb-4 flex flex-col gap-4">{children}</div>
+        <div className="px-6 pb-6 max-md:px-4 max-md:pb-4 flex justify-end items-center gap-6 text-xs">
           <button onClick={onCancel} className={`text-gray-light ${BTN}`}>取消</button>
           <button
             onClick={() => ok && onConfirm()}
@@ -364,6 +368,9 @@ export const Field: React.FC<{ zh: string; required?: boolean; children: React.R
  * searchable＝清單第一列是搜尋框（選項多的時候，如組合的「加入設備」）：展開即聚焦、打字過濾 label／group、
  * 第一個符合的自動選到（Enter 即選）；↑↓／Enter／Esc 在搜尋框裡照常，空白鍵留給輸入。
  */
+/** 從灰底鈕打開的選單（Select filled、FilterMenu、日期篩選）：跟著鈕用灰底（2026-12-29 Bernard）；
+ *  其他鈕打開的才用統一的彈出框（gray-darker＋1.5px 框）。直接疊上去，不加任何邊線（同日 Bernard：4px 黑邊、1.5px 深色線都試過，不要） */
+const GRAY_POPUP = 'bg-gray-dark rounded-2xl'
 /** 彈出清單（Select、FilterMenu）：點外面、捲動（清單本身除外）、縮放視窗 → 收起 */
 function useDismiss(open: boolean, btnRef: React.RefObject<HTMLElement>, menuRef: React.RefObject<HTMLElement>, close: () => void) {
   useEffect(() => {
@@ -436,11 +443,11 @@ export function Select<V extends string | number>({
     const below = window.innerHeight - r.bottom
     // 工具列的下拉在頁面右側，清單對齊按鈕右緣，選項比按鈕寬也不會超出內容區；表單的對齊左緣
     // 表單的清單跟按鈕一樣寬，名稱太長就換行（2026-12-04 Bernard）；工具列、表格裡的小下拉（xs）按鈕窄，清單可以比按鈕寬
-    const w = filled || more || size === 'xs' ? { minWidth: r.width } : { width: r.width }
+    const w = filled || more || size === 'xs' ? { minWidth: r.width } : { width: r.width, fontSize: getComputedStyle(btnRef.current!).fontSize } // 表單的清單字級跟著按鈕
     const x = filled || more ? { right: document.documentElement.clientWidth - r.right } : { left: r.left }
-    setPos(below < menuH + 8 && r.top > below
-      ? { ...x, bottom: window.innerHeight - r.top + 4, ...w }
-      : { ...x, top: r.bottom + 4, ...w })
+    setPos(below < menuH + 12 && r.top > below
+      ? { ...x, bottom: window.innerHeight - r.top + 8, ...w }
+      : { ...x, top: r.bottom + 8, ...w })
     setQuery('')
     setActive(options.findIndex(o => o.value === value && !o.disabled))
     setOpen(true)
@@ -517,12 +524,12 @@ export function Select<V extends string | number>({
           <span className="material-symbols-outlined" style={filled ? { fontSize: '20px' } : undefined} aria-hidden="true">more_horiz</span>
         ) : (
           <>
-            {icon && <span className="material-symbols-outlined opacity-70" style={{ fontSize: '18px' }} aria-hidden="true">{icon}</span>}
+            {icon && <span className="material-symbols-outlined opacity-70" style={{ fontSize: '16px' }} aria-hidden="true">{icon}</span>}
             {/* placeholder 灰字；filled 的 hover／展開中是白底，字跟著按鈕變色（如營業時間的「新增」） */}
             <span className={`min-w-0 truncate ${selected || filled ? '' : 'text-gray-light'}`}>{selected?.label ?? placeholder}</span>
             <span
               className={`material-symbols-outlined absolute ${size === 'xs' ? 'right-1.5' : 'right-2.5'} top-1/2 -translate-y-1/2 pointer-events-none opacity-70`}
-              style={{ fontSize: size === 'xs' ? '16px' : '18px' }}
+              style={{ fontSize: '16px' }}
               aria-hidden="true"
             >expand_more</span>
           </>
@@ -537,7 +544,7 @@ export function Select<V extends string | number>({
           style={{ ...pos, transformOrigin: `${pos.bottom !== undefined ? 'bottom' : 'top'} ${pos.right !== undefined ? 'right' : 'left'}` }}
           // 外框 16px（下拉選單＝彈窗那級，2026-12-01）、框 1.5px＝彈窗（2026-12-06 Bernard）；內距 8px（同日從 4px 加大），
           // 裡面的選項與搜尋框 8px＝外框 16px − 內距 8px（圓框裡的圓框，CLAUDE.md 圓角規則）
-          className={`pop-in fixed z-[10000] max-h-80 overflow-y-auto p-2 ${searchable || columns ? 'pt-0' : ''} bg-gray-darker border-[1.5px] border-gray-mid rounded-2xl text-xs`}
+          className={`pop-in fixed z-[10000] max-h-80 overflow-y-auto p-2 ${searchable || columns ? 'pt-0' : ''} ${filled ? GRAY_POPUP : 'bg-gray-darker border-[1.5px] border-gray-mid rounded-2xl'} text-xs`}
         >
           {/* 欄位名稱：同搜尋框釘在上面（有搜尋框就接在它下面）；右邊那欄與選項的 meta 同寬 64、置中（2026-12-04 Bernard：數字對中間，不靠右；右緣扣掉打勾 16＋間距 8） */}
           {columns && !searchable && (
@@ -576,7 +583,7 @@ export function Select<V extends string | number>({
           {shown.map((o, i) => (
             <React.Fragment key={`${o.group ?? ''}-${o.value}`}>
               {o.group && o.group !== shown[i - 1]?.group && (
-                <li role="presentation" className="px-3 pt-2 pb-1 text-2xs text-gray-mid">{o.group}</li>
+                <li role="presentation" className={`px-3 pt-2 pb-1 text-2xs ${filled ? 'text-gray-light' : 'text-gray-mid'}`}>{o.group}</li>
               )}
               <li
                 id={`${listId}-${i}`}
@@ -632,6 +639,7 @@ interface FilterGroup {
  * 可多選，勾選框用全站的圓圈（.custom-checkbox，Bernard：用我們多選的設計）。
  * 只有一組＝直接列選項；好幾組＝左右兩欄（Bernard 給的參考圖）：左欄組名（icon、選了幾個），點了右欄換成那組的選項，不用點進點出。
  * 有篩選時左欄最下面（只有一組時在選項下面）多一列「重置」。
+ * 手機（md 以下）改成底部面板（2026-12-30 Bernard）：內容同一份、每列 44px，底部左「重置」右「完成」；勾了就套用，「完成」只是收起。
  */
 export function FilterMenu({ groups, onReset, resetText = '重置', className = '', 'aria-label': ariaLabel }: {
   groups: FilterGroup[]
@@ -640,9 +648,11 @@ export function FilterMenu({ groups, onReset, resetText = '重置', className = 
   className?: string
   'aria-label'?: string
 }) {
+  const t = useT()
+  const mobile = useIsMobile()
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(groups[0].key) // 右欄現在列的那一組
-  const [pos, setPos] = useState({ top: 0, right: 0, listMax: 0 })
+  const [pos, setPos] = useState({ top: 0, right: 0, shift: 0, listMax: 0 })
   const btnRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement | null>(null)
   const exitRef = usePopExit() // 收起時縮回去
@@ -650,26 +660,35 @@ export function FilterMenu({ groups, onReset, resetText = '重置', className = 
   const filtering = groups.some(g => g.selected.size > 0)
   const group = groups.find(g => g.key === active) ?? groups[0]
   const close = () => setOpen(false)
-  useDismiss(open, btnRef, menuRef, close)
+  useDismiss(open && !mobile, btnRef, menuRef, close)
+
+  // 鈕不在最右邊時（訂單頁右邊還有「使用說明」）對齊右緣會往左超出螢幕：往右移到離左邊 16px（2026-12-27 Bernard）；縮放起點留在鈕那裡
+  useLayoutEffect(() => {
+    const el = menuRef.current
+    if (!open || !el) return
+    const over = 16 - (document.documentElement.clientWidth - pos.right - el.offsetWidth)
+    if (over > 0) setPos(p => ({ ...p, right: p.right - over, shift: over }))
+  }, [open])
 
   const toggle = () => {
     if (open) return close()
+    if (mobile) return setOpen(true)
     const r = btnRef.current!.getBoundingClientRect()
     // 篩選鈕都在頁面上方，一律往下開；太矮的畫面選項那欄自己捲（高度上限直接給那欄：只給外框 max-height，flex 裡的欄不會縮、會凸出框外）。
-    // 離視窗底 16px，扣掉外框內距 16＋框線 3
-    setPos({ top: r.bottom + 4, right: document.documentElement.clientWidth - r.right, listMax: window.innerHeight - r.bottom - 4 - 16 - 19 })
+    // 離視窗底 16px，扣掉外框內距 16
+    setPos({ top: r.bottom + 8, right: document.documentElement.clientWidth - r.right, shift: 0, listMax: window.innerHeight - r.bottom - 8 - 16 - 16 })
     setOpen(true)
   }
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape' && open) { e.preventDefault(); e.stopPropagation(); close(); btnRef.current?.focus() }
   }
   // 一列 36px（同 Select 的選項；shrink-0：畫面矮時那欄捲動，列不要被擠扁）；間距、字色、hover 各列自己給
-  const ROW = 'w-full h-9 shrink-0 flex items-center rounded-lg text-left leading-none whitespace-nowrap cursor-pointer'
+  const ROW = 'w-full h-9 max-md:h-11 shrink-0 flex items-center rounded-lg text-left leading-none whitespace-nowrap cursor-pointer'
   const icon = (name: string, cls = '') => (
     <span className={`material-symbols-outlined shrink-0 ${cls}`} style={{ fontSize: '20px' }} aria-hidden="true">{name}</span>
   )
   const reset = filtering && (
-    <button type="button" onClick={onReset} className={`${ROW} gap-2 pl-2 pr-3 text-gray-light hover:bg-white/10`}>
+    <button type="button" onClick={onReset} className={`${ROW} gap-2 pl-2 pr-3 text-gray-light hover:bg-white/10 hover:text-white`}>
       {icon('refresh')}{resetText}
     </button>
   )
@@ -689,13 +708,28 @@ export function FilterMenu({ groups, onReset, resetText = '重置', className = 
     )
   })
 
+  // 左欄組名：選中的那組 gray-mid 底（選單本身是 gray-dark；手機面板是 gray-darker，用 gray-dark）；沒選中的 hover＝選中的樣子
+  const groupTabs = groups.map(g => (
+    <button
+      key={g.key}
+      type="button"
+      aria-pressed={g.key === group.key}
+      onClick={() => setActive(g.key)}
+      className={`${ROW} gap-2 pl-2 pr-1.5 text-white ${g.key === group.key ? 'bg-gray-mid max-md:bg-gray-dark' : 'hover:bg-gray-mid max-md:hover:bg-gray-dark'}`}
+    >
+      {g.icon && icon(g.icon, 'text-gray-light')}
+      <span className="flex-1">{g.label}</span>
+      {g.selected.size > 0 && <span className={`${BADGE} bg-gray-light text-black`}>{g.selected.size}</span>}
+    </button>
+  ))
+
   return (
     <>
       <button
         ref={btnRef}
         type="button"
         onClick={toggle}
-        onKeyDown={onKeyDown}
+        onKeyDown={mobile ? undefined : onKeyDown}
         aria-expanded={open}
         aria-label={ariaLabel}
         title={ariaLabel}
@@ -704,32 +738,42 @@ export function FilterMenu({ groups, onReset, resetText = '重置', className = 
         {icon('filter_alt')}
         {!open && filtering && <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-pink" />}
       </button>
-      {open && createPortal(
-        // 外框同 Select 的清單：gray-darker、1.5px 框、16px 圓角、內距 8px、裡面 8px 圓角。
+      {mobile && (
+        <BottomSheet open={open} onClose={() => { close(); btnRef.current?.focus() }} label={ariaLabel ?? t('Filter', '篩選')}>
+          {/* 標題同其他底部面板（ConfirmDialog 的 sheet） */}
+          <h2 className="shrink-0 px-4 pt-1 pb-3 text-sm text-white font-normal">{ariaLabel ?? t('Filter', '篩選')}</h2>
+          {/* 兩欄時高度固定 5 列半（2026-12-30 Bernard：原本 8 列半，種類只有 4 個、下面空太多）：換組時面板不跳，選項更多的（狀態、月份）切在半列、看得出下面還有。只有一組時勾選框對齊左緣 16px（8＋列自己的 8） */}
+          {groups.length > 1 ? (
+            <div className="min-h-0 h-60.5 flex px-4 text-sm">
+              <div className="w-32 max-[359px]:w-28 shrink-0 flex flex-col gap-1 pr-2 mr-2 max-[359px]:mr-0 border-r border-gray-mid">{groupTabs}</div>
+              <div key={group.key} className="flex-1 min-w-0 flex flex-col overflow-y-auto">{options}</div>
+            </div>
+          ) : (
+            <div className="min-h-0 flex flex-col overflow-y-auto px-2 text-sm">{options}</div>
+          )}
+          <div className="shrink-0 flex items-center justify-between gap-4 p-4">
+            <button type="button" onClick={onReset} disabled={!filtering} className={`h-11 pr-3 flex items-center gap-1 text-sm leading-none whitespace-nowrap text-gray-light ${BTN}`}>
+              {icon('refresh')}{resetText}
+            </button>
+            <button type="button" onClick={() => { close(); btnRef.current?.focus() }} className={`h-11 px-6 rounded-full text-sm leading-none whitespace-nowrap bg-white text-black ${BTN}`}>
+              {t('Done', '完成')}
+            </button>
+          </div>
+        </BottomSheet>
+      )}
+      {open && !mobile && createPortal(
+        // 外框同 Select filled 的清單：灰底無框（GRAY_POPUP）、16px 圓角、內距 8px、裡面 8px 圓角。
         // 兩欄時 112＋176：375 寬的手機扣掉兩邊 16px 剛好放得下（英文的組名、選項也量過）
         <div
           ref={setMenu}
-          style={{ top: pos.top, right: pos.right }}
+          style={{ top: pos.top, right: pos.right, transformOrigin: `calc(100% - ${pos.shift}px) 0` }}
           onKeyDown={onKeyDown}
-          className={`pop-in origin-top-right fixed z-[10000] flex p-2 bg-gray-darker border-[1.5px] border-gray-mid rounded-2xl text-xs ${groups.length > 1 ? '' : 'w-60'}`}
+          className={`pop-in fixed z-[10000] flex p-2 ${GRAY_POPUP} text-xs ${groups.length > 1 ? '' : 'w-60'}`}
         >
           {groups.length > 1 && (
-            // 左欄：選中的那組 gray-dark 底；沒選中的 hover＝選中的樣子。
             // 列之間 4px（同設備頁的分類膠囊）：選中＋滑過的兩列都是灰底，貼著會黏成一塊（2026-12-18 Bernard）
             <div className="w-28 shrink-0 flex flex-col gap-1 pr-2 mr-2 border-r border-gray-mid">
-              {groups.map(g => (
-                <button
-                  key={g.key}
-                  type="button"
-                  aria-pressed={g.key === group.key}
-                  onClick={() => setActive(g.key)}
-                  className={`${ROW} gap-2 pl-2 pr-1.5 text-white ${g.key === group.key ? 'bg-gray-dark' : 'hover:bg-gray-dark'}`}
-                >
-                  {g.icon && icon(g.icon, 'text-gray-light')}
-                  <span className="flex-1">{g.label}</span>
-                  {g.selected.size > 0 && <span className={`${BADGE} bg-gray-mid text-white`}>{g.selected.size}</span>}
-                </button>
-              ))}
+              {groupTabs}
               <div className="mt-auto">{reset}</div>
             </div>
           )}
@@ -755,7 +799,7 @@ const parseKey = (k: string) => {
 }
 const fmtKey = (k: string) => k.replace(/-/g, '/')
 const FAR_PAST = new Date(2020, 0, 1) // 篩過去的訂單，不受前台「今天以後」的限制
-const popoverCls = 'pop-in origin-top absolute left-0 right-0 top-full mt-1 z-20 p-4 bg-gray-darker border-[1.5px] border-gray-mid rounded-2xl'
+const popoverCls = `pop-in origin-top absolute left-0 right-0 top-full mt-2 z-20 p-4 ${GRAY_POPUP}`
 
 // 點外面／Esc 收起（Esc 不往外傳，開在對話框裡不會連對話框一起關）
 const useCloseOnOutside = (open: boolean, setOpen: (v: boolean) => void, ref: React.RefObject<HTMLElement>) => {
@@ -787,7 +831,7 @@ const DateTrigger: React.FC<{ value: string; placeholder: string; open: boolean;
     <span className={value ? 'font-english' : `font-chinese ${open ? '' : 'text-gray-light group-hover:text-black'}`}>{value ? fmtKey(value) : placeholder}</span>
     <span
       className="material-symbols-outlined absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none opacity-70"
-      style={{ fontSize: '18px' }}
+      style={{ fontSize: '16px' }}
       aria-hidden="true"
     >date_range</span>
   </button>
@@ -807,7 +851,7 @@ export const DatePicker: React.FC<{ value: string; onChange: (v: string) => void
   return (
     <div ref={ref} className="relative flex items-center gap-2">
       <button type="button" onClick={toggle} aria-label="選擇日期" aria-haspopup="dialog" aria-expanded={open} className={`${btnCls} w-9 justify-center`}>
-        <span className="material-symbols-outlined" style={{ fontSize: '18px' }} aria-hidden="true">date_range</span>
+        <span className="material-symbols-outlined" style={{ fontSize: '20px' }} aria-hidden="true">date_range</span>
       </button>
       <button type="button" onClick={toggle} aria-haspopup="dialog" aria-expanded={open} className={`${btnCls} flex-1 px-3 text-left ${value ? 'font-english' : 'font-chinese'}`}>
         {value ? fmtKey(value) : '選擇日期'}
@@ -893,19 +937,19 @@ export const ImagePicker: React.FC<{
           <>
             <img src={src} alt={alt} loading="lazy" className={`w-full h-full object-cover ${radius}`} />
             <span className={`absolute inset-0 flex items-center justify-center ${radius} bg-black/80 opacity-0 group-hover:opacity-100`}>
-              <span className="material-symbols-outlined text-white" style={{ fontSize: big ? '28px' : '18px' }}>photo_camera</span>
+              <span className="material-symbols-outlined text-white" style={{ fontSize: big ? '28px' : '20px' }}>photo_camera</span>
             </span>
           </>
         ) : (
           <span className={`w-full h-full flex flex-col items-center justify-center gap-2 ${radius} border border-dashed border-gray-mid bg-gray-dark text-gray-light group-hover:text-white group-hover:border-white`}>
-            <span className="material-symbols-outlined" style={{ fontSize: big ? '28px' : '18px' }}>upload</span>
+            <span className="material-symbols-outlined" style={{ fontSize: big ? '28px' : '20px' }}>upload</span>
             {big && <span className="text-2xs font-english">JPG / PNG, 5MB</span>}
           </span>
         )}
       </span>
       {caption && (
         <span className={`${textBtn(false)} w-full justify-center group-hover:bg-white group-hover:text-black`}>
-          <span className="material-symbols-outlined opacity-70" style={{ fontSize: '18px' }} aria-hidden="true">photo_camera</span>
+          <span className="material-symbols-outlined opacity-70" style={{ fontSize: '16px' }} aria-hidden="true">photo_camera</span>
           {caption}
         </span>
       )}

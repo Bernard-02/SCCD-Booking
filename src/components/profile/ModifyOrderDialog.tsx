@@ -4,15 +4,17 @@
  * 可借數量＝庫存 − 該時段佔用＋本單原有數量；規則最終由 server 端 modify_my_order 把關。
  */
 
-import { BTN, DIALOG_CTA } from '@/components/common/btn'
-import React, { useEffect, useState } from 'react'
+import { BTN, DIALOG_CTA, SHEET_BOX, SHEET_CANCEL, SHEET_CTA } from '@/components/common/btn'
+import React, { useEffect, useRef, useState } from 'react'
 import Collapse from '../common/Collapse'
 import { useDialogExit } from '@/hooks/useDialogExit'
 import { useEscClose } from '@/hooks/useEscClose'
 import CloseButton from '../common/CloseButton'
+import { useSheetHandle } from '../common/BottomSheet'
 import { Select } from '../admin/adminUi'
 import { createPortal } from 'react-dom'
-import { useEquipmentData, useBundles, useItemName, fetchEquipmentReserved, fetchEquipmentReservedDaily, type ReservedInfo } from '../../services/equipmentService'
+import { useEquipmentStock } from '../../hooks/useEquipmentStock'
+import { useEquipmentData, useBundles, useItemName } from '../../services/equipmentService'
 import { fetchClosedDates } from '../../services/ordersService'
 import { calcBundles, SHIFT_RE, shiftBaseName, type Bundle } from '../../utils/bundleUtils'
 import { dayKeysBetween, daysLabel, fromDateKey, shiftClosed, shiftPassed } from '../../utils/timeUtils'
@@ -53,22 +55,18 @@ const ModifyOrderDialog: React.FC<Props> = ({
   const itemName = useItemName()
   const equipmentData = useEquipmentData()
   const bundles = useBundles()
-  const [reserved, setReserved] = useState<Record<string, ReservedInfo>>({})
+  const { data: stock, failed: stockFailed, refresh } = useEquipmentStock(startDate, endDate)
+  const reserved = stock?.reserved ?? {}
+  const daily = stock?.daily
   const [rows, setRows] = useState<ModifyLine[]>(lines)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
-    fetchEquipmentReserved(startDate, endDate).then(setReserved).catch(() => setReserved({}))
-  }, [startDate, endDate])
-
   // ---- 分時段的設備（雷切機）：修改訂單也能加、能改時段（2026-12-04 Bernard；原本不列）----
   // 同設備頁：午班、晚班是兩個設備，選時段的視窗（ShiftDialog）一天一列、一班一格；結果存在品項的 days，server（modify_my_order）再擋一次
-  const [daily, setDaily] = useState<Record<string, Record<string, number>> | null>(null)
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
   const [shiftFor, setShiftFor] = useState<string | null>(null) // 開著選時段視窗的那一對（午班那個的 id）
   useEffect(() => {
-    fetchEquipmentReservedDaily(startDate, endDate).then(setDaily).catch(() => setDaily(null))
     void fetchClosedDates().then(setClosed)
   }, [startDate, endDate])
   const isShift = (id: string) => SHIFT_RE.test(equipmentData[id]?.name ?? '')
@@ -133,10 +131,10 @@ const ModifyOrderDialog: React.FC<Props> = ({
         </div>
         <span />
         <div className="h-7 flex items-center justify-center gap-3">
-          <button type="button" className={stepBtn} disabled={locked} onClick={() => setShiftFor(pair.noon)} aria-label={t('Change slots', '改時段')} title={t('Change slots', '改時段')}>
-            <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>edit</span>
+          <button type="button" className={stepBtn} disabled={!stock || locked} onClick={() => setShiftFor(pair.noon)} aria-label={t('Change slots', '改時段')} title={t('Change slots', '改時段')}>
+            <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>edit</span>
           </button>
-          <button type="button" className={stepBtn} disabled={locked || !fits(rows.filter(r => r.id !== pair.noon && r.id !== pair.evening))} onClick={() => removeShift(pair)} aria-label={t('Remove', '移除')} title={t('Remove', '移除')}>✕</button>
+          <button type="button" className={stepBtn} disabled={!stock || locked || !fits(rows.filter(r => r.id !== pair.noon && r.id !== pair.evening))} onClick={() => removeShift(pair)} aria-label={t('Remove', '移除')} title={t('Remove', '移除')}>✕</button>
         </div>
       </div>
     )
@@ -164,6 +162,13 @@ const ModifyOrderDialog: React.FC<Props> = ({
   // 列表同清單頁（2026-12-04 Bernard）：湊成的組合一列（數量＝組數），湊不成組的才各列一列（數量＝扣掉組合用掉的）
   const rowQty = (id: string) => rows.find(r => r.id === id)?.quantity ?? 0
   const looseQty = (id: string) => calc.left[id] ?? 0
+  // 「新增設備」固定在下面，加的那一列可能在畫面外：捲過去（單件接在最後；剛好湊成組合的在最上面）
+  const listRef = useRef<HTMLDivElement>(null)
+  const rowCount = useRef(rows.length)
+  useEffect(() => {
+    if (rows.length > rowCount.current) listRef.current?.scrollTo({ top: looseQty(rows[rows.length - 1].id) > 0 ? listRef.current.scrollHeight : 0 })
+    rowCount.current = rows.length
+  }, [rows.length]) // eslint-disable-line react-hooks/exhaustive-deps
   const rowOf = (id: string) => rows.find(r => r.id === id)
   // 組合有哪些零件：點名稱旁的 chevron 在原地展開（彈窗裡不再開彈窗，2026-12-04 Bernard），預設收著
   const [openSets, setOpenSets] = useState<Set<string>>(new Set())
@@ -196,7 +201,7 @@ const ModifyOrderDialog: React.FC<Props> = ({
   const limitError = !isMass && total > LITTLE_MAX
     ? t(`Light orders allow up to ${LITTLE_MAX} items`, `小量訂單最多 ${LITTLE_MAX} 件`)
     : isMass && total < MASS_MIN ? t(`Mass orders need at least ${MASS_MIN} items`, `大量訂單需滿 ${MASS_MIN} 件`) : null
-  const canSave = changed && rows.length > 0 && !limitError && !busy
+  const canSave = !!stock && changed && rows.length > 0 && !limitError && !busy
 
   const handleSave = async () => {
     if (!canSave) return
@@ -230,36 +235,39 @@ const ModifyOrderDialog: React.FC<Props> = ({
     })
   ])
 
-  // − ＋ 純文字鈕（無外框，同型錄數量調整）；點擊區保留 28px
+  // − ＋ 用設備明細頁那組 icon（20px），不要圓框、不用那麼大（2026-12-30 Bernard）
   const stepBtn = `relative w-7 h-7 flex items-center justify-center text-sm font-english text-white after:absolute after:-inset-2 ${BTN}` // ::after 撐到 44px 可點範圍
   // 品項表格欄位：設備／可借／數量（表頭與每列共用；可借、數量置中）
   const cols = 'grid grid-cols-[1fr_64px_104px] gap-4 items-center'
 
+  const { dragStyle, handle } = useSheetHandle(onCancel, 'md:hidden') // 手機＝底部面板（2026-12-30 Bernard）
   const exitRef = useDialogExit() // 關掉時播反向動畫
 
   return createPortal(
     <div
       ref={exitRef}
-      className="dialog-backdrop fixed inset-0 z-[9999] flex items-center justify-center bg-black/80"
+      className="dialog-backdrop fixed inset-0 z-[9999] flex items-center justify-center bg-black/80 max-md:items-end"
       onClick={onCancel}
     >
       <div
-        className="dialog-box bg-gray-darker border-[1.5px] border-gray-mid rounded-2xl max-w-[640px] w-[90%] mx-4 max-h-[90vh] flex flex-col"
+        className={`dialog-box bg-gray-darker border-[1.5px] border-gray-mid rounded-2xl max-w-[640px] w-full mx-4 max-h-[90vh] flex flex-col ${SHEET_BOX}`}
+        style={dragStyle}
         onClick={e => e.stopPropagation()}
       >
-        {/* 標題 */}
-        {/* 標題：修改訂單＋單號（單號不另起一行） */}
-        <div className="px-6 pt-6 pb-4 border-b border-gray-mid">
+        {handle}
+        {/* 標題：修改訂單＋單號（單號不另起一行）。手機同其他底部面板：左右 16、沒有 X 與橫線 */}
+        <div className="px-6 pt-6 pb-4 max-md:px-4 max-md:pt-1 max-md:pb-3 border-b border-gray-mid max-md:border-b-0">
           <div className="flex items-start justify-between">
             <h2 className="text-sm text-white">
               <span>{t('Edit Order', '修改訂單')}</span>
               <span className="ml-3 text-gray-light font-english">{rentalNumber}</span>
             </h2>
-            <CloseButton onClick={onCancel} label={t('Close', '關閉')} className="-mt-1" />
+            <CloseButton onClick={onCancel} label={t('Close', '關閉')} className="-mt-1 max-md:hidden" />
           </div>
         </div>
 
-        <div className="px-6 py-6 overflow-y-auto">
+        {/* 只有這塊捲；新增設備、件數、錯誤、按鈕固定在下面（2026-12-30 Bernard） */}
+        <div ref={listRef} className="px-6 pt-6 max-md:px-4 max-md:pt-0 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain">
           {/* 規則 */}
           <div className="text-white text-xs space-y-1 mb-6">
             {picked ? (
@@ -279,6 +287,10 @@ const ModifyOrderDialog: React.FC<Props> = ({
 
           {/* 品項：表頭寫欄位名稱，下面只放數字。最後一列不畫底線（2026-12-13 Bernard：下面緊接著新增設備的框）；
               :not(:first-child)＝一列都沒有時表頭的線照留 */}
+          {stockFailed && <p role="alert" className="text-xs text-orange">
+            {t('Stock unavailable. Please refresh the page.', '無法讀取庫存，請重新整理頁面。')}
+            <button className="ml-2 underline text-white min-h-11" onClick={() => void refresh()}>{t('Retry', '重試')}</button>
+          </p>}
           <div className="flex flex-col [&>div:last-child:not(:first-child)]:border-b-0">
             <div className={`${cols} pb-2 border-b border-gray-mid text-2xs text-gray-light`}>
               <span>{t('Equipment', '設備')}</span>
@@ -323,11 +335,11 @@ const ModifyOrderDialog: React.FC<Props> = ({
                       </ul>
                     </Collapse>
                   </div>
-                  <span className="h-7 flex items-center justify-center text-xs text-gray-light font-english">{maxSets}</span>
+                  <span className="h-7 flex items-center justify-center text-xs text-gray-light font-english">{stock ? maxSets : '-'}</span>
                   <div className="flex items-center justify-center">
-                    <button className={stepBtn} disabled={!canDec} onClick={() => changeSet(b, -1)} aria-label={t('Decrease', '減少')}>−</button>
-                    <span className="w-8 text-center text-xs text-white font-english">{count}</span>
-                    <button className={stepBtn} disabled={!canInc} onClick={() => changeSet(b, 1)} aria-label={t('Increase', '增加')}>+</button>
+                    <button className={stepBtn} disabled={!stock || !canDec} onClick={() => changeSet(b, -1)} aria-label={t('Decrease', '減少')}><span className="material-symbols-outlined" style={{ fontSize: '20px' }} aria-hidden="true">remove</span></button>
+                    <span className="w-10 text-center text-xs text-white font-english">{count}</span>
+                    <button className={stepBtn} disabled={!stock || !canInc} onClick={() => changeSet(b, 1)} aria-label={t('Increase', '增加')}><span className="material-symbols-outlined" style={{ fontSize: '20px' }} aria-hidden="true">add</span></button>
                   </div>
                 </div>
               )
@@ -349,27 +361,29 @@ const ModifyOrderDialog: React.FC<Props> = ({
                       <span className="ml-2 text-yellow">{t(<>+<span className="font-english">{r.quantity - r.held}</span> to pick up</>, <>新增 <span className="font-english">{r.quantity - r.held}</span> 待點交</>)}</span>
                     )}
                   </span>
-                  <span className="text-xs text-gray-light font-english text-center">{max}</span>
+                  <span className="text-xs text-gray-light font-english text-center">{stock ? max : '-'}</span>
                   <div className="flex items-center justify-center">
                     <button
                       className={stepBtn}
-                      disabled={!canDec}
+                      disabled={!stock || !canDec}
                       onClick={() => setQty(r.id, r.quantity - 1)}
                       aria-label={t('Decrease', '減少')}
-                    >−</button>
-                    <span className="w-8 text-center text-xs text-white font-english">{looseQty(r.id)}</span>
+                    ><span className="material-symbols-outlined" style={{ fontSize: '20px' }} aria-hidden="true">remove</span></button>
+                    <span className="w-10 text-center text-xs text-white font-english">{looseQty(r.id)}</span>
                     <button
                       className={stepBtn}
-                      disabled={looseQty(r.id) >= max || !fits(withQty(r.id, r.quantity + 1))}
+                      disabled={!stock || looseQty(r.id) >= max || !fits(withQty(r.id, r.quantity + 1))}
                       onClick={() => setQty(r.id, r.quantity + 1)}
                       aria-label={t('Increase', '增加')}
-                    >+</button>
+                    ><span className="material-symbols-outlined" style={{ fontSize: '20px' }} aria-hidden="true">add</span></button>
                   </div>
                 </div>
               )
             })}
           </div>
+        </div>
 
+        <div className="shrink-0 px-6 pt-4 pb-6 max-md:px-4 max-md:pb-[max(1rem,env(safe-area-inset-bottom))]">
           {/* 新增設備：共用 Select（分組＋搜尋，同後台組合「加入設備」）；value 固定空字串，選了就加進品項、選單回到提示 */}
           {/* 一個都加不了（小量滿 9 件、或都借完了）時整個停用、打不開（2026-12-04 Bernard：打開了也加不了，不如不開） */}
           <Select
@@ -380,13 +394,13 @@ const ModifyOrderDialog: React.FC<Props> = ({
             columns={[t('Equipment', '設備'), t('Available', '可借')]}
             emptyText={t('No matching items', '找不到符合的項目')}
             options={addOptions}
-            disabled={!addOptions.some(o => !o.disabled)}
+            disabled={!stock || !addOptions.some(o => !o.disabled)}
             onChange={v => (v.startsWith('shift:') ? setShiftFor(v.slice(6)) : addItem(v))}
-            className="mt-4 w-full"
+            className="w-full max-md:h-11 max-md:text-sm"
           />
 
           {/* 小計 */}
-          <div className="mt-6 text-xs flex justify-between">
+          <div className="mt-6 max-md:mt-4 text-xs flex justify-between">
             <span className={limitError ? 'text-error' : 'text-white'}>
               {/* 組合在上面已經是一列、一組算 1 件，這裡不再另外說明 */}
               {t('Total ', '共 ')}<span className="font-english">{total}</span>{t(' items', ' 件')}
@@ -403,8 +417,8 @@ const ModifyOrderDialog: React.FC<Props> = ({
             <p className="mt-3 text-2xs text-error">{error}</p>
           )}
 
-          <div className="mt-6 flex justify-end items-center gap-6">
-            <button onClick={onCancel} className={`text-gray-light ${BTN}`}>
+          <div className="mt-6 max-md:mt-4 flex justify-end max-md:justify-between items-center gap-6">
+            <button onClick={onCancel} className={`text-gray-light ${BTN} ${SHEET_CANCEL}`}>
               <span className="font-english text-xs">
                 {t('Cancel', '取消')}
               </span>
@@ -412,7 +426,7 @@ const ModifyOrderDialog: React.FC<Props> = ({
             <button
               onClick={handleSave}
               disabled={!canSave}
-              className={`${DIALOG_CTA} bg-white ${BTN}`}
+              className={`${DIALOG_CTA} bg-white ${BTN} ${SHEET_CTA}`}
             >
               <span className="font-english text-xs">
                 {t(busy ? 'Saving…' : 'Save', '儲存')}
@@ -422,7 +436,7 @@ const ModifyOrderDialog: React.FC<Props> = ({
         </div>
 
         {/* 選時段的視窗（同設備頁）。放在框裡面：點它的時候事件不會冒到外層背景（那裡點了＝關掉修改訂單） */}
-        {shiftFor && shiftPairs[shiftFor] && (() => {
+        {stock && shiftFor && shiftPairs[shiftFor] && (() => {
           const p = shiftPairs[shiftFor]
           const name = shiftBaseName(itemName(p.noon, equipmentData[p.noon]?.name ?? ''))
           return (
