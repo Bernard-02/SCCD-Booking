@@ -146,9 +146,10 @@ const OrderActionDialog: React.FC<Props> = ({
         className="dialog-box relative bg-gray-darker border-[1.5px] border-gray-mid max-w-lg w-full mx-4 rounded-2xl max-md:max-h-[calc(100dvh-2rem)] max-md:overflow-y-auto"
         onClick={e => e.stopPropagation()}
       >
-        <CloseButton onClick={onCancel} className="absolute top-6 right-6" />
+        {/* 手機內距 16px（同 ConfirmDialog，2026-12-25 Bernard） */}
+        <CloseButton onClick={onCancel} className="absolute top-6 right-6 max-md:top-3.5 max-md:right-4" />
         {/* 標題區 */}
-        <div className="px-6 pt-6 pr-14">
+        <div className="px-6 pt-6 pr-14 max-md:pl-4 max-md:pt-4 max-md:pr-12">
           <h2 className="text-sm text-white font-normal">{title}</h2>
           <p className="font-english text-xs text-gray-light mt-1">
             {order.rental_number} · <span className="font-chinese">{order.students?.name ?? '—'}</span>
@@ -157,7 +158,7 @@ const OrderActionDialog: React.FC<Props> = ({
         </div>
 
         {/* 內容區 */}
-        <div className="px-6 pt-5 pb-6 flex flex-col gap-5">
+        <div className="px-6 pt-5 pb-6 max-md:px-4 max-md:pb-4 flex flex-col gap-5">
           {/* 代取消：說明退押金與否 */}
           {mode === 'cancel' && (
             <p className="text-xs text-white font-chinese">
@@ -375,7 +376,7 @@ const OrderActionDialog: React.FC<Props> = ({
         </div>
 
         {/* 按鈕區（沒有橫線、確認是實心鈕） */}
-        <div className="px-6 pb-6 flex justify-end items-center gap-6">
+        <div className="px-6 pb-6 max-md:px-4 max-md:pb-4 flex justify-end items-center gap-6">
           <button onClick={onCancel} className={`text-gray-light ${BTN}`}>
             <span className="text-xs">取消</span>
           </button>

@@ -430,11 +430,11 @@ const AdminMembersPage: React.FC = () => {
       <PageTitle zh="會員管理">
         {canEdit && (<>
         <button onClick={() => setDraft(NEW_EMPTY)} className={textBtn(false)}>
-          <span className="material-symbols-outlined opacity-70" style={{ fontSize: '18px' }} aria-hidden="true">add</span>
+          <span className="material-symbols-outlined opacity-70" style={{ fontSize: '16px' }} aria-hidden="true">add</span>
           新增會員
         </button>
         <button onClick={() => setShowImport(true)} className={textBtn(false)}>
-          <span className="material-symbols-outlined opacity-70" style={{ fontSize: '18px' }} aria-hidden="true">input</span>
+          <span className="material-symbols-outlined opacity-70" style={{ fontSize: '16px' }} aria-hidden="true">input</span>
           匯入
         </button>
         </>)}
@@ -460,7 +460,7 @@ const AdminMembersPage: React.FC = () => {
           className={textBtn(onlyGraduated)}
           title={onlyGraduated ? '回到全部' : '只看已畢業'}
         >
-          <span className="material-symbols-outlined opacity-70" style={{ fontSize: '18px' }} aria-hidden="true">history_edu</span>
+          <span className="material-symbols-outlined opacity-70" style={{ fontSize: '16px' }} aria-hidden="true">history_edu</span>
           已畢業
         </button>
         <Select
@@ -579,7 +579,7 @@ const AdminMembersPage: React.FC = () => {
                     {canEdit && (
                     <td className={`${td} text-center`}>
                       <button onClick={() => (r.member ? openEdit(r) : openPending(r))} title="修改" aria-label="修改" className={iconFillBtn}>
-                        <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>edit</span>
+                        <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>edit</span>
                       </button>
                     </td>
                     )}

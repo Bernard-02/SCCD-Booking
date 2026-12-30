@@ -18,7 +18,7 @@ const AdminNotificationsPage: React.FC = () => {
     <div className="font-chinese">
       <PageTitle zh="通知">
         <button type="button" onClick={markAllRead} disabled={unread === 0} className={textBtn(false)}>
-          <span className="material-symbols-outlined opacity-70" style={{ fontSize: '18px' }} aria-hidden="true">done_all</span>
+          <span className="material-symbols-outlined opacity-70" style={{ fontSize: '16px' }} aria-hidden="true">done_all</span>
           全部已讀
         </button>
       </PageTitle>

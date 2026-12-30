@@ -109,8 +109,9 @@ const OrderInfoDialog: React.FC<Props> = ({ order, busy, onSave, onCancel }) => 
         className="dialog-box relative bg-gray-darker border-[1.5px] border-gray-mid max-w-lg w-full mx-4 rounded-2xl max-md:max-h-[calc(100dvh-2rem)] max-md:overflow-y-auto"
         onClick={e => e.stopPropagation()}
       >
-        <CloseButton onClick={onCancel} className="absolute top-6 right-6" />
-        <div className="px-6 pt-6 pr-14">
+        {/* 手機內距 16px（同 ConfirmDialog，2026-12-25 Bernard） */}
+        <CloseButton onClick={onCancel} className="absolute top-6 right-6 max-md:top-3.5 max-md:right-4" />
+        <div className="px-6 pt-6 pr-14 max-md:pl-4 max-md:pt-4 max-md:pr-12">
           <h2 className="text-sm text-white font-normal">修改借用資訊</h2>
           <p className="font-english text-xs text-gray-light mt-1">
             {order.rental_number} · <span className="font-chinese">{order.students?.name ?? '—'}</span>
@@ -118,7 +119,7 @@ const OrderInfoDialog: React.FC<Props> = ({ order, busy, onSave, onCancel }) => 
           </p>
         </div>
 
-        <div className="px-6 pt-5 pb-6 flex flex-col gap-4">
+        <div className="px-6 pt-5 pb-6 max-md:px-4 max-md:pb-4 flex flex-col gap-4">
           <label className="flex flex-col gap-1.5">
             {label('使用原因', true)}
             <textarea value={reason} onChange={e => setReason(e.target.value)} rows={3} className={`${field} resize-none`} />
@@ -169,7 +170,7 @@ const OrderInfoDialog: React.FC<Props> = ({ order, busy, onSave, onCancel }) => 
           )}
         </div>
 
-        <div className="px-6 pb-6 flex justify-end items-center gap-6">
+        <div className="px-6 pb-6 max-md:px-4 max-md:pb-4 flex justify-end items-center gap-6">
           <button onClick={onCancel} className={`text-gray-light ${BTN}`}>
             <span className="text-xs">取消</span>
           </button>

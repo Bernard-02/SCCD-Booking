@@ -174,7 +174,7 @@ const AdminEquipmentPage: React.FC = () => {
           onClick={() => (tab === 'equipment' ? openDialog() : setAddingBundle([]))}
           className={textBtn(false)}
         >
-          <span className="material-symbols-outlined opacity-70" style={{ fontSize: '18px' }} aria-hidden="true">add</span>
+          <span className="material-symbols-outlined opacity-70" style={{ fontSize: '16px' }} aria-hidden="true">add</span>
           {tab === 'equipment' ? '新增設備' : '新增組合'}
         </button>
         )}
@@ -300,7 +300,7 @@ const AdminEquipmentPage: React.FC = () => {
                       {canEdit && (
                       <td className={`${td} text-center`}>
                         <button onClick={() => openDialog(r)} title="修改" aria-label="修改" className={iconFillBtn}>
-                          <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>edit</span>
+                          <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>edit</span>
                         </button>
                       </td>
                       )}

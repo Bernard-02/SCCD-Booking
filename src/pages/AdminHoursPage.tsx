@@ -314,7 +314,7 @@ const AdminHoursPage: React.FC = () => {
       <div className="flex items-center gap-2">
         {onDelete && (
           <button onClick={onDelete} title={deleteLabel} aria-label={deleteLabel} className={iconBtnCls}>
-            <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>delete</span>
+            <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>delete</span>
           </button>
         )}
         <CloseButton onClick={() => setPop(null)} />
@@ -400,7 +400,7 @@ const AdminHoursPage: React.FC = () => {
                     </label>
                   ))}
                   <button onClick={exitMode} className={textBtn(false)}>
-                    <span className="material-symbols-outlined opacity-70" style={{ fontSize: '18px' }} aria-hidden="true">undo</span>
+                    <span className="material-symbols-outlined opacity-70" style={{ fontSize: '16px' }} aria-hidden="true">undo</span>
                     取消
                   </button>
                   <button
@@ -563,7 +563,7 @@ const AdminHoursPage: React.FC = () => {
               {draft ? (
                 <div className="flex items-center gap-2">
                   <button onClick={() => setDraft(null)} className={textBtn(false)}>
-                    <span className="material-symbols-outlined opacity-70" style={{ fontSize: '18px' }} aria-hidden="true">undo</span>
+                    <span className="material-symbols-outlined opacity-70" style={{ fontSize: '16px' }} aria-hidden="true">undo</span>
                     取消
                   </button>
                   <button
@@ -579,7 +579,7 @@ const AdminHoursPage: React.FC = () => {
                   onClick={() => setDraft(Object.fromEntries(Object.entries(current).map(([k, v]) => [k, v.length ? [...v] : [0]])))}
                   title="編輯" aria-label="編輯" className={iconFillBtn}
                 >
-                  <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>edit</span>
+                  <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>edit</span>
                 </button>
               )}
             </div>
@@ -610,9 +610,9 @@ const AdminHoursPage: React.FC = () => {
                       const isOver = droppable && dragOver?.k === k
                       const overAt = isOver && dragOver ? dragOver.at : -1
                       const visible = ids.flatMap((id, i) => (isOver && id === 0 ? [] : [{ id, i }])) // 拖到這班時空列先收起來
-                      // 拖到這班時出現的 slot：放開就放在這裡（mx-6＝左右對齊下拉）
+                      // 拖到這班時出現的 slot：放開就放在這裡（mx-6.5＝把手／垃圾桶 20＋間距 6，左右對齊下拉）
                       const slotEl = isOver && draft && dragFrom && (
-                        <div className="mx-6 h-9 pl-3 flex items-center rounded-lg border border-dashed border-white text-white/50 font-chinese">
+                        <div className="mx-6.5 h-9 pl-3 flex items-center rounded-lg border border-dashed border-white text-white/50 font-chinese">
                           {nameOf(draft[dragFrom.k][dragFrom.i])}
                         </div>
                       )
@@ -643,7 +643,7 @@ const AdminHoursPage: React.FC = () => {
                                     title="拖到想放的位置"
                                     aria-label="拖曳調整值班"
                                     className={`material-symbols-outlined text-gray-light cursor-grab active:cursor-grabbing select-none ${id > 0 ? '' : 'invisible'}`}
-                                    style={{ fontSize: '18px' }}
+                                    style={{ fontSize: '20px' }}
                                   >drag_indicator</span>
                                   <Select<number>
                                     value={id}
@@ -661,12 +661,12 @@ const AdminHoursPage: React.FC = () => {
                                     title="移除" aria-label="移除"
                                     className={`${iconBtnCls}`}
                                   >
-                                    <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>delete</span>
+                                    <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>delete</span>
                                   </button>
                                   {/* ＋只在最後一列、未滿上限時出現，省一列空間 */}
                                   {i === ids.length - 1 && ids.length < MAX_PER_SHIFT && (
                                     <button type="button" onClick={() => setCell(k, [...ids, 0])} title="加人" aria-label="加人" className={iconBtnCls}>
-                                      <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>add</span>
+                                      <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>add</span>
                                     </button>
                                   )}
                                 </div>

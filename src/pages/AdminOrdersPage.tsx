@@ -596,13 +596,13 @@ const AdminOrdersPage: React.FC = () => {
           className={`${textBtn(false)}`}
           title="每分鐘自動更新"
         >
-          <span className={`material-symbols-outlined opacity-70 ${refreshing ? 'animate-spin' : ''}`} style={{ fontSize: '18px' }} aria-hidden="true">refresh</span>
+          <span className={`material-symbols-outlined opacity-70 ${refreshing ? 'animate-spin' : ''}`} style={{ fontSize: '16px' }} aria-hidden="true">refresh</span>
           重新整理
         </button>
         {/* 學期結束清掉已完成的單（只有最高權限；封存不刪除） */}
         {isAdmin && (
           <button onClick={() => void archiveFinished()} className={textBtn(false)} title="把已歸還並結清、已取消的訂單收進「已封存」">
-            <span className="material-symbols-outlined opacity-70" style={{ fontSize: '18px' }} aria-hidden="true">archive</span>
+            <span className="material-symbols-outlined opacity-70" style={{ fontSize: '16px' }} aria-hidden="true">archive</span>
             清除已完成
           </button>
         )}
@@ -618,19 +618,19 @@ const AdminOrdersPage: React.FC = () => {
               title="清除學生篩選"
               className={`${toolBtn(true)} inline-flex items-center pl-2 pr-1.5 gap-1.5 font-chinese`}
             >
-              <span className="material-symbols-outlined opacity-70" style={{ fontSize: '18px' }} aria-hidden="true">person</span>
+              <span className="material-symbols-outlined opacity-70" style={{ fontSize: '16px' }} aria-hidden="true">person</span>
               {studentName && <span>{studentName}</span>}
               <span className="font-english opacity-70">{studentFilter}</span>
-              <span className="material-symbols-outlined" style={{ fontSize: '18px' }} aria-hidden="true">close</span>
+              <span className="material-symbols-outlined" style={{ fontSize: '16px' }} aria-hidden="true">close</span>
             </button>
           )}
         </div>
         <button onClick={() => setShowArchived(v => !v)} className={textBtn(showArchived)} title={showArchived ? '回到目前的訂單' : '只看已封存（學期結束清掉）的訂單'}>
-          <span className="material-symbols-outlined opacity-70" style={{ fontSize: '18px' }} aria-hidden="true">inventory_2</span>
+          <span className="material-symbols-outlined opacity-70" style={{ fontSize: '16px' }} aria-hidden="true">inventory_2</span>
           已封存
         </button>
         <button onClick={() => setShowRange(v => !v)} className={textBtn(showRange || hasRange)} aria-expanded={showRange}>
-          <span className="material-symbols-outlined opacity-70" style={{ fontSize: '18px' }} aria-hidden="true">date_range</span>
+          <span className="material-symbols-outlined opacity-70" style={{ fontSize: '16px' }} aria-hidden="true">date_range</span>
           租借時間
         </button>
         <Select

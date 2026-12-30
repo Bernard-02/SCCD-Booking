@@ -166,7 +166,7 @@ const BundleManager: React.FC<{
                   onClick={() => setEditing({ id: r.id, f: { name: r.name, en_name: r.en_name, deposit: r.deposit, items: r.items }, imageUrl: r.image_url })}
                   title="修改" aria-label="修改" className={iconFillBtn}
                 >
-                  <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>edit</span>
+                  <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>edit</span>
                 </button>
               </td>
               )}

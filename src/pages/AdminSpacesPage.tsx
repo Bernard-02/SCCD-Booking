@@ -261,7 +261,7 @@ const AdminSpacesPage: React.FC = () => {
         <td className={`${td} text-center`}>
           {!nested && (
             <button onClick={() => openDialog(r)} title="修改" aria-label="修改" className={iconFillBtn}>
-              <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>edit</span>
+              <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>edit</span>
             </button>
           )}
         </td>
@@ -317,7 +317,7 @@ const AdminSpacesPage: React.FC = () => {
           {canEdit && (
           <td className={`${td} text-center`} onClick={stop}>
             <button onClick={() => openAreaDialog(area, g)} title="修改" aria-label="修改" className={iconFillBtn}>
-              <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>edit</span>
+              <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>edit</span>
             </button>
           </td>
           )}
