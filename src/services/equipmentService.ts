@@ -1,10 +1,10 @@
 /**
  * 設備資料來源：Supabase public.equipment
  * 取代舊的靜態 src/data/equipment-data.json。
- * 模組層快取：整個 SPA 生命週期只抓一次，所有 hook 共用同一份。
+ * 模組層快取：所有 hook 共用，重新查詢庫存時同步更新後台設備數量。
  */
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { supabase } from './supabase'
 import type { CartItem, Equipment, EquipmentData } from '../types/equipment'
 import { shiftPairBundles, type Bundle } from '../utils/bundleUtils'
@@ -22,6 +22,7 @@ interface EquipmentRow {
   stock_quantity: number
   deposit: number
   image_url: string | null
+  is_active: boolean
 }
 
 /** 圖片路徑補前導斜線：seed 存相對路徑 'Images/…'，在 /admin/* 等子路由底下會解析錯；未上傳圖片用預設圖 */
@@ -157,8 +158,16 @@ const mapRow = (row: EquipmentRow): Equipment => ({
 let cache: EquipmentData | null = null
 let inflight: Promise<EquipmentData> | null = null
 
-export const loadEquipmentData = (): Promise<EquipmentData> => {
-  if (cache) return Promise.resolve(cache)
+const listeners = new Set<() => void>()
+const subscribe = (listener: () => void) => {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
+let catalogFailed = false
+let delistedIds: ReadonlySet<string> = new Set()
+const emptyCatalog: EquipmentData = {}
+export const loadEquipmentData = (refresh = false): Promise<EquipmentData> => {
+  if (!refresh && !catalogFailed && cache) return Promise.resolve(cache)
   if (inflight) return inflight
 
   inflight = (async () => {
@@ -166,12 +175,21 @@ export const loadEquipmentData = (): Promise<EquipmentData> => {
       const { data, error } = await supabase
         .from('equipment')
         .select('*')
-        .eq('is_active', true)
         .order('id')
       if (error) throw error
-      cache = Object.fromEntries((data as EquipmentRow[]).map(row => [row.id, mapRow(row)]))
+      if (!Array.isArray(data) || data.some(row => !Number.isInteger(row.stock_quantity) || row.stock_quantity < 0)) {
+        throw new Error('Invalid equipment catalog')
+      }
+      const rows = data as EquipmentRow[]
+      delistedIds = new Set(rows.filter(row => row.is_active === false).map(row => row.id))
+      cache = Object.fromEntries(rows.filter(row => row.is_active !== false).map(row => [row.id, mapRow(row)]))
+      catalogFailed = false
       return cache
+    } catch (err) {
+      catalogFailed = true
+      throw err
     } finally {
+      listeners.forEach(notify => notify())
       inflight = null
     }
   })()
@@ -180,8 +198,8 @@ export const loadEquipmentData = (): Promise<EquipmentData> => {
 }
 
 export interface ReservedInfo {
-  reserved: number // 該時段被生效訂單（pending/in-progress/overdue）佔用的數量
-  onHold: number   // 其中押金還沒繳的部分（待繳押金的單＋小量取件後新增未點交；已繳待取件不算）
+  reserved: number // 整段最高單日佔用（同日加總）
+  onHold: number   // 待繳全數釋出前後的最高單日佔用差額
 }
 
 /** 查詢指定時段各設備的佔用量（RPC，只回統計不含個資）。日期格式 YYYY-MM-DD */
@@ -195,73 +213,58 @@ export async function fetchEquipmentReserved(
   })
   if (error) throw error
   const rows = data as { item_id: string; reserved: number; on_hold: number }[]
-  // 臨時（2026-12-15）：本機 dev 併進假借用（devFakeBookings.ts），build 不會帶進去；看完刪掉這行
-  if (import.meta.env.DEV) rows.push(...(await import('./devFakeBookings')).fakeEquipmentReserved(startDate, endDate))
-  // 同一設備可能有好幾列（假借用併進來時），加總
-  const out: Record<string, ReservedInfo> = {}
+  if (import.meta.env.DEV && !import.meta.env.TEST) rows.push(...(await import('./devFakeBookings')).fakeEquipmentReserved(startDate, endDate))
+  const result: Record<string, ReservedInfo> = {}
   for (const row of rows) {
-    const r = (out[row.item_id] ??= { reserved: 0, onHold: 0 })
-    r.reserved += Number(row.reserved)
-    r.onHold += Number(row.on_hold)
+    const entry = (result[row.item_id] ??= { reserved: 0, onHold: 0 })
+    entry.reserved += Number(row.reserved)
+    entry.onHold += Number(row.on_hold)
   }
-  return out
+  return result
 }
 
 /**
  * 購物車設備在各自時段已被生效訂單佔用的量（含待繳押金 On Hold）。
  * 先送先贏：購物車不佔庫存，別人先送出，我車裡超過剩餘量的就要調整（同購物平台）。切回分頁、或 tick 變了（清單頁每分鐘＋送單被擋之後）重抓。
  */
-export const useCartReserved = (cart: CartItem[], tick = 0): ((item: CartItem) => number) => {
+export const useCartReserved = (cart: CartItem[], tick = 0) => {
+  const [failed, setFailed] = useState(false)
   const periods = [...new Set(cart.filter(i => i.category === 'equipment').map(i => `${i.startDate}_${i.endDate}`))]
     .sort().join('|')
-  // 分時段的設備（有 days）只佔借的那幾天，要另外抓逐日佔用才知道那幾天有沒有被借走
-  const hasDays = cart.some(i => i.days)
   const [map, setMap] = useState<Record<string, { range: Record<string, ReservedInfo>; daily: Record<string, Record<string, number>> | null }>>({})
 
   useEffect(() => {
     if (!periods) { setMap({}); return }
     let alive = true
-    const load = () => {
-      Promise.all(periods.split('|').map(async p => {
-        const [s, e] = p.split('_')
-        const [range, daily] = await Promise.all([
-          fetchEquipmentReserved(s, e),
-          hasDays ? fetchEquipmentReservedDaily(s, e).catch(() => null) : null
-        ])
-        return [p, { range, daily }] as const
-      }))
-        .then(entries => { if (alive) setMap(Object.fromEntries(entries)) })
-        .catch(err => console.error('讀取設備佔用失敗:', err))
-    }
-    load()
-    window.addEventListener('focus', load)
-    return () => { alive = false; window.removeEventListener('focus', load) }
-  }, [periods, tick, hasDays])
+    Promise.all(periods.split('|').map(async p => {
+      const [s, e] = p.split('_')
+      const { reserved: range, daily } = await loadEquipmentAvailability(s, e)
+      return [p, { range, daily }] as const
+    }))
+      .then(entries => { if (alive) { setMap(Object.fromEntries(entries)); setFailed(false) } })
+      .catch(() => { if (alive) { setMap({}); setFailed(true) } })
+    return () => { alive = false }
+  }, [periods, tick])
 
-  return useCallback(
+  const getReserved = useCallback(
     (item: CartItem) => {
       const m = map[`${item.startDate}_${item.endDate}`]
       return reservedFor(item, m?.range, m?.daily)
     },
     [map]
   )
+  return { getReserved, failed, ready: !periods || periods.split('|').every(p => !!map[p]) }
 }
 
 /** 取得設備資料（載入完成前為空物件，庫存判斷會暫時視為 0） */
 export const useEquipmentData = (): EquipmentData => {
-  const [data, setData] = useState<EquipmentData>(cache ?? {})
-
   useEffect(() => {
-    if (cache) return
-    let mounted = true
-    loadEquipmentData()
-      .then(d => { if (mounted) setData(d) })
-      .catch(err => console.error('載入設備資料失敗:', err))
-    return () => { mounted = false }
+    void loadEquipmentData().catch(err => console.error('載入設備資料失敗:', err))
   }, [])
-
-  return data
+  return useSyncExternalStore(subscribe, () => cache ?? emptyCatalog)
 }
+export const useCatalogFailed = () => useSyncExternalStore(subscribe, () => catalogFailed)
+export const useDelistedEquipmentIds = () => useSyncExternalStore(subscribe, () => delistedIds)
 
 /**
  * 該時段各設備「逐日」佔用量（部分時段可借用；supabase/partial-availability.sql）：item_id → { 'YYYY-MM-DD': 佔用件數 }。
@@ -274,8 +277,7 @@ export async function fetchEquipmentReservedDaily(
   const { data, error } = await supabase.rpc('equipment_reserved_daily', { p_start: startDate, p_end: endDate })
   if (error) throw error
   const rows = data as { item_id: string; day: string; reserved: number }[]
-  // 臨時（2026-12-15）：本機 dev 併進假借用（devFakeBookings.ts），build 不會帶進去；看完刪掉這行
-  if (import.meta.env.DEV) rows.push(...(await import('./devFakeBookings')).fakeEquipmentReservedDaily(startDate, endDate))
+  if (import.meta.env.DEV && !import.meta.env.TEST) rows.push(...(await import('./devFakeBookings')).fakeEquipmentReservedDaily(startDate, endDate))
   const out: Record<string, Record<string, number>> = {}
   for (const row of rows) {
     const m = (out[row.item_id] ??= {})
@@ -285,10 +287,58 @@ export async function fetchEquipmentReservedDaily(
 }
 
 /** 設備頁的佔用（整段＋逐日；逐日 RPC 不在時 daily＝null，退回整段判定） */
-interface EquipmentAvailability {
+export interface EquipmentAvailability {
   reserved: Record<string, ReservedInfo>
   daily: Record<string, Record<string, number>> | null
 }
+type DailyStock = { item_id: string; day: string; reserved: number; on_hold: number }
+
+// 每天先合併真實及開發模式的訂單，再分別取「目前」和「待繳全數釋出後」的最高佔用。
+export function summarizeStock(rows: DailyStock[]): EquipmentAvailability {
+  const daily: Record<string, Record<string, number>> = {}
+  const held: Record<string, Record<string, number>> = {}
+  for (const { item_id: id, day, reserved, on_hold } of rows) {
+    const totals = (daily[id] ??= {})
+    const holds = (held[id] ??= {})
+    totals[day] = (totals[day] ?? 0) + Number(reserved)
+    holds[day] = (holds[day] ?? 0) + Number(on_hold)
+  }
+  const reserved: Record<string, ReservedInfo> = {}
+  for (const [id, days] of Object.entries(daily)) {
+    const peak = Math.max(...Object.values(days))
+    const confirmed = Math.max(...Object.entries(days).map(([day, count]) => count - held[id][day]))
+    reserved[id] = { reserved: peak, onHold: peak - confirmed }
+  }
+  return { reserved, daily }
+}
+
+async function fetchAvailability(startDate: string, endDate: string): Promise<EquipmentAvailability> {
+  const { data, error } = await supabase.rpc('equipment_stock_calendar', { p_start: startDate, p_end: endDate })
+  if (!error) {
+    if (!Array.isArray(data) || data.some(r => !r || typeof r.item_id !== 'string' || typeof r.day !== 'string'
+      || !Number.isInteger(r.reserved) || !Number.isInteger(r.on_hold) || r.reserved < 0 || r.on_hold < 0 || r.on_hold > r.reserved)) {
+      throw new Error('Invalid equipment stock response')
+    }
+    if (import.meta.env.DEV && !import.meta.env.TEST) {
+      const { fakeEquipmentReservedDaily } = await import('./devFakeBookings')
+      return summarizeStock([...data, ...fakeEquipmentReservedDaily(startDate, endDate)])
+    }
+    return summarizeStock(data)
+  }
+  if (error.code !== 'PGRST202') throw error
+
+  // SQL 尚未更新：舊版逐日查詢沒有待繳明細，先修正跨日佔用，待繳沿用舊統計並限制上限。
+  const [reserved, daily] = await Promise.all([
+    fetchEquipmentReserved(startDate, endDate),
+    fetchEquipmentReservedDaily(startDate, endDate)
+  ])
+  for (const [id, days] of Object.entries(daily ?? {})) {
+    const peak = Math.max(0, ...Object.values(days))
+    reserved[id] = { reserved: peak, onHold: Math.min(peak, reserved[id]?.onHold ?? 0) }
+  }
+  return { reserved, daily }
+}
+
 // 留一份在記憶體（2026-12-18 Bernard：點進設備頁先畫「沒人借」再閃成真的狀態）：同一段日期再打開直接畫手上那份、背景再抓新的；
 // 選日期時 DateSelectionProvider 就先抓（不用等進設備頁）。同一段日期同時只會有一個請求在跑
 const availCache = new Map<string, EquipmentAvailability>()
@@ -298,11 +348,12 @@ export function loadEquipmentAvailability(startDate: string, endDate: string): P
   const key = `${startDate}_${endDate}`
   let p = availInflight.get(key)
   if (!p) {
-    p = Promise.all([
-      fetchEquipmentReserved(startDate, endDate),
-      fetchEquipmentReservedDaily(startDate, endDate).catch(err => { console.warn('逐日佔用 RPC 不可用，退回整段判定:', err); return null })
-    ])
-      .then(([reserved, daily]) => { const v = { reserved, daily }; availCache.set(key, v); return v })
+    p = Promise.all([fetchAvailability(startDate, endDate), loadEquipmentData(true)])
+      .then(([v]) => {
+        availCache.set(key, v)
+        return v
+      })
+      .catch(err => { availCache.delete(key); throw err })
       .finally(() => availInflight.delete(key))
     availInflight.set(key, p)
   }
@@ -326,8 +377,7 @@ export async function fetchEquipmentBookings(startDate: string, endDate: string)
   const { data, error } = await supabase.rpc('equipment_bookings', { p_start: startDate, p_end: endDate })
   if (error) throw error
   const rows = data as { item_id: string; quantity: number; start_date: string; end_date: string; days: string[] | null; status: EquipmentBooking['status']; borrower: string | null; reason?: string | null }[]
-  // 臨時（2026-12-15）：本機 dev 併進假借用（devFakeBookings.ts），build 不會帶進去；看完刪掉這行
-  if (import.meta.env.DEV) rows.push(...(await import('./devFakeBookings')).fakeEquipmentBookings(startDate, endDate))
+  if (import.meta.env.DEV && !import.meta.env.TEST) rows.push(...(await import('./devFakeBookings')).fakeEquipmentBookings(startDate, endDate))
   const out: Record<string, EquipmentBooking[]> = {}
   for (const r of rows) {
     ;(out[r.item_id] ??= []).push({ quantity: r.quantity, start: r.start_date, end: r.end_date, days: r.days, status: r.status, borrower: r.borrower, reason: r.reason ?? null })

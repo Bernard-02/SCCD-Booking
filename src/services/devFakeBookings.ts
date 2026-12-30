@@ -52,7 +52,7 @@ export const fakeEquipmentReserved = (s: string, e: string) =>
 
 /** equipment_reserved_daily 的列 */
 export const fakeEquipmentReservedDaily = (s: string, e: string) =>
-  EQUIPMENT.flatMap(b => daysOf(s, e).filter(d => occupies(b, d)).map(d => ({ item_id: b.id, day: d, reserved: b.quantity })))
+  EQUIPMENT.flatMap(b => daysOf(s, e).filter(d => occupies(b, d)).map(d => ({ item_id: b.id, day: d, reserved: b.quantity, on_hold: b.status === 'pending' ? b.quantity : 0 })))
 
 /** equipment_bookings 的列 */
 export const fakeEquipmentBookings = (s: string, e: string) =>

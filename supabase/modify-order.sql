@@ -41,7 +41,6 @@ declare
   v_days date[];       -- 這個品項要佔的日子：分時段＝選的那幾天，其餘 null＝整段
   v_old_days date[];   -- 本單原本的日子（分時段的才有）
   v_new_days date[];   -- 這次新加的日子（只檢查這些有沒有開、有沒有過）
-  v_span date[];       -- 算撞期用：v_days 或整段每一天
   v_bad date;
   v_today date := (now() at time zone 'Asia/Taipei')::date;
 begin
@@ -160,20 +159,9 @@ begin
       if v_cur = 0 and not v_eq.is_active then
         raise exception '「%」已下架，無法新增', v_eq.name;
       end if;
-      -- 撞期：同 submit_orders——對方只佔幾天（days）就看有沒有同一天，對方整段就看我要用的日子有沒有落在他的區間
-      v_span := coalesce(v_days, array(select g::date from generate_series(v_order.start_date, v_order.end_date, interval '1 day') g));
-      select coalesce(sum(oi.quantity), 0) into v_reserved
-        from public.order_items oi
-        join public.orders o on o.id = oi.order_id
-        where oi.item_type = 'equipment'
-          and oi.item_id = v_id
-          and o.id <> v_order.id
-          and o.status in ('pending', 'in-progress', 'overdue')
-          and o.start_date <= v_order.end_date
-          and (o.end_date >= v_order.start_date or o.status = 'overdue') -- 逾期沒還一直佔到還回來
-          and (case when oi.days is null
-                 then exists (select 1 from unnest(v_span) d where d >= o.start_date and (d <= o.end_date or o.status = 'overdue'))
-                 else oi.days && v_span end);
+      -- 改完後的總數與其他訂單的最高每日佔用比較，排除本單。
+      v_reserved := public.equipment_peak_reserved(
+        v_id, v_order.start_date, v_order.end_date, v_order.id, v_days);
       if v_qty > v_eq.stock_quantity - v_reserved then
         raise exception '「%」該時段庫存不足（最多可借 %）',
           v_eq.name, greatest(v_eq.stock_quantity - v_reserved, 0);

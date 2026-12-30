@@ -3,6 +3,7 @@
  */
 
 import type { CartItem } from '../../types/equipment'
+import { cartGroupKey } from '../../types/equipment'
 import type { BookingDetailsData } from '../common/BookingDetailsDialog'
 import { getCurrentStudentId } from '../../utils/authStorage'
 import { SHIFT_RE, calcBundles, type Bundle } from '../../utils/bundleUtils'
@@ -32,6 +33,27 @@ const put = (key: string | null, value: unknown): void => {
 }
 
 export const writeCart = (items: CartItem[]): void => put(cartKey(), items)
+
+/** 送單完成後只扣除送出的數量，保留等待回覆時新增或改期的品項。 */
+export function subtractSubmittedItems(current: CartItem[], submitted: CartItem[]): CartItem[] {
+  const keyOf = (item: CartItem) => JSON.stringify([
+    cartGroupKey(item), item.category, item.id, item.bookingType || 'little',
+    item.days ? [...item.days].sort() : null
+  ])
+  const submittedCounts = new Map<string, number>()
+  for (const item of submitted) {
+    const key = keyOf(item)
+    submittedCounts.set(key, (submittedCounts.get(key) ?? 0) + item.quantity)
+  }
+  return current.flatMap(item => {
+    const key = keyOf(item)
+    const count = Math.min(item.quantity, submittedCounts.get(key) ?? 0)
+    if (!count) return [item]
+    submittedCounts.set(key, (submittedCounts.get(key) ?? 0) - count)
+    const quantity = item.quantity - count
+    return quantity ? [{ ...item, quantity }] : []
+  })
+}
 
 /** 清單的件數（Header、手機底部分頁列的徽章、清單頁標題）：設備累加數量、湊成的組合一組算 1（2026-12-03 Bernard，同清單裡組合自己一列），
  *  編號區每格、教室每間算 1 */

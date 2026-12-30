@@ -14,10 +14,10 @@ import type { CartItem } from '../types/equipment'
 import { tr } from '../stores/langStore'
 import { serverErrorText } from '../utils/serverErrors'
 import type { BookingDetailsData } from '../components/common/BookingDetailsDialog'
+import { cartKey, readCart, subtractSubmittedItems, writeCart } from '../components/cart/cartHelpers'
 
 interface UseOrderSubmissionArgs {
   cart: CartItem[]
-  clearCart: () => void
   // 借用資訊，依 cartGroupKey 為 key（與下方分組相同）
   bookingDetails?: Record<string, BookingDetailsData>
 }
@@ -49,12 +49,13 @@ const submitErrorMessage = (error: { code?: string; message?: string } | null): 
   return tr(`Submission failed (${msg || 'unknown error'}). Please try again.`, `送出失敗（${msg || '未知錯誤'}），請再試一次`)
 }
 
-export const useOrderSubmission = ({ cart, clearCart, bookingDetails = {} }: UseOrderSubmissionArgs) => {
+export const useOrderSubmission = ({ cart, bookingDetails = {} }: UseOrderSubmissionArgs) => {
   const navigate = useNavigate()
   const { clearAllDates } = useDateSelection()
 
   return useCallback(async (): Promise<SubmitResult> => {
     if (cart.length === 0) return { ok: false, reason: tr('Your cart is empty.', '購物車是空的') }
+    const submittedCartKey = cartKey()
 
     // 按「設備／空間 × 時段」分組（一組＝一張訂單；同時段設備與空間各自成單）
     const dateGroups: Record<string, CartItem[]> = {}
@@ -97,13 +98,15 @@ export const useOrderSubmission = ({ cart, clearCart, bookingDetails = {} }: Use
       return { ok: false, reason: submitErrorMessage(error) }
     }
 
+    if (submittedCartKey !== cartKey()) return { ok: true }
+
     // 通知已由 submit_orders 在資料庫端寫入，這裡只通知 Header 重新讀取
     window.dispatchEvent(new Event('notificationUpdated'))
 
-    clearCart()
-    // 送出後日期選擇也清掉：下一張單要從選日期開始，才會經過 DatePickerBar 的「同類型未歸還」檢查
-    clearAllDates()
+    const remaining = subtractSubmittedItems(readCart(), cart)
+    writeCart(remaining)
+    if (!remaining.length) clearAllDates()
     navigate('/profile')
     return { ok: true }
-  }, [cart, clearCart, clearAllDates, navigate, bookingDetails])
+  }, [cart, clearAllDates, navigate, bookingDetails])
 }

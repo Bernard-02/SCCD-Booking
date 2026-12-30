@@ -56,7 +56,8 @@ const loadSpaceBlocks = (): Promise<SpaceBlocksMap> => {
 }
 
 /** 取得空間區塊定義：只含開放中的（is_active=true；載入完成前為空物件） */
-export const useSpaceBlocks = (): SpaceBlocksMap => {
+export const useSpaceCatalog = () => {
+  const [failed, setFailed] = useState(false)
   const [data, setData] = useState<SpaceBlocksMap>(cache ?? {})
 
   useEffect(() => {
@@ -64,12 +65,14 @@ export const useSpaceBlocks = (): SpaceBlocksMap => {
     let mounted = true
     loadSpaceBlocks()
       .then(d => { if (mounted) setData(d) })
-      .catch(err => console.error('載入空間區塊失敗:', err))
+      .catch(() => { if (mounted) setFailed(true) })
     return () => { mounted = false }
   }, [])
 
-  return data
+  return { data, failed }
 }
+
+export const useSpaceBlocks = (): SpaceBlocksMap => useSpaceCatalog().data
 
 /** 後台關閉的空間 id（與 useSpaceBlocks 同一次載入，載入完成時一起更新） */
 export const useClosedSpaceIds = (): ReadonlySet<string> => {
@@ -91,8 +94,7 @@ async function fetchOccupiedSpaces(startDate: string, endDate: string): Promise<
   })
   if (error) throw error
   const rows = data as { item_id: string; on_hold?: boolean }[] // on_hold：orders-rpc.sql 2026-12-18 版才有
-  // 臨時（2026-12-15）：本機 dev 併進假借用（devFakeBookings.ts），build 不會帶進去；看完刪掉這行
-  if (import.meta.env.DEV) rows.push(...(await import('./devFakeBookings')).fakeSpaceOccupied(startDate, endDate))
+  if (import.meta.env.DEV && !import.meta.env.TEST) rows.push(...(await import('./devFakeBookings')).fakeSpaceOccupied(startDate, endDate))
   return { ids: rows.map(row => row.item_id), onHold: rows.filter(row => row.on_hold).map(row => row.item_id) }
 }
 
@@ -100,7 +102,8 @@ async function fetchOccupiedSpaces(startDate: string, endDate: string): Promise<
  * 購物車裡的空間（格子／教室）在各自時段是不是已經被別人的訂單借走。
  * 先送先贏、購物車不佔位（同設備的 equipmentService.useCartReserved）；tick 變了（清單頁每分鐘＋送單被擋之後）重抓。
  */
-export const useCartTakenSpaces = (cart: CartItem[], tick = 0): ((item: CartItem) => boolean) => {
+export const useCartTakenSpaces = (cart: CartItem[], tick = 0) => {
+  const [failed, setFailed] = useState(false)
   const periods = [...new Set(cart.filter(i => i.category !== 'equipment').map(i => `${i.startDate}_${i.endDate}`))]
     .sort().join('|')
   const [map, setMap] = useState<Record<string, string[]>>({})
@@ -112,15 +115,16 @@ export const useCartTakenSpaces = (cart: CartItem[], tick = 0): ((item: CartItem
       const [s, e] = p.split('_')
       return fetchOccupiedSpaces(s, e).then(r => [p, r.ids] as const)
     }))
-      .then(entries => { if (alive) setMap(Object.fromEntries(entries)) })
-      .catch(err => console.error('讀取空間佔用失敗:', err))
+      .then(entries => { if (alive) { setMap(Object.fromEntries(entries)); setFailed(false) } })
+      .catch(() => { if (alive) { setMap({}); setFailed(true) } })
     return () => { alive = false }
   }, [periods, tick])
 
-  return useCallback(
+  const isTaken = useCallback(
     (item: CartItem) => item.category !== 'equipment' && !!map[`${item.startDate}_${item.endDate}`]?.includes(item.id),
     [map]
   )
+  return { isTaken, failed, ready: !periods || periods.split('|').every(p => !!map[p]) }
 }
 
 /** 該時段各空間被佔用的「日子」（部分時段可借用；supabase/partial-availability.sql）：id → Set<'YYYY-MM-DD'>。RPC 沒執行時 throw */
@@ -128,8 +132,7 @@ async function fetchOccupiedSpacesDaily(startDate: string, endDate: string): Pro
   const { data, error } = await supabase.rpc('space_occupied_daily', { p_start: startDate, p_end: endDate })
   if (error) throw error
   const rows = data as { item_id: string; day: string }[]
-  // 臨時（2026-12-15）：本機 dev 併進假借用（devFakeBookings.ts），build 不會帶進去；看完刪掉這行
-  if (import.meta.env.DEV) rows.push(...(await import('./devFakeBookings')).fakeSpaceOccupiedDaily(startDate, endDate))
+  if (import.meta.env.DEV && !import.meta.env.TEST) rows.push(...(await import('./devFakeBookings')).fakeSpaceOccupiedDaily(startDate, endDate))
   const out: Record<string, Set<string>> = {}
   for (const row of rows) (out[row.item_id] ??= new Set()).add(row.day)
   return out
@@ -152,9 +155,10 @@ export function loadSpaceAvailability(startDate: string, endDate: string): Promi
   if (!p) {
     p = Promise.all([
       fetchOccupiedSpaces(startDate, endDate),
-      fetchOccupiedSpacesDaily(startDate, endDate).catch(err => { console.warn('逐日佔用 RPC 不可用，退回整段判定:', err); return null })
+      fetchOccupiedSpacesDaily(startDate, endDate)
     ])
       .then(([occ, days]) => { const v = { ...occ, days }; occCache.set(key, v); return v })
+      .catch(err => { occCache.delete(key); throw err })
       .finally(() => occInflight.delete(key))
     occInflight.set(key, p)
   }
@@ -175,8 +179,7 @@ export async function fetchSpaceBookings(startDate: string, endDate: string): Pr
   const { data, error } = await supabase.rpc('space_bookings', { p_start: startDate, p_end: endDate })
   if (error) throw error
   const rows = data as { item_id: string; start_date: string; end_date: string; status: SpaceBooking['status']; borrower: string | null; reason?: string | null }[]
-  // 臨時（2026-12-15）：本機 dev 併進假借用（devFakeBookings.ts），build 不會帶進去；看完刪掉這行
-  if (import.meta.env.DEV) rows.push(...(await import('./devFakeBookings')).fakeSpaceBookings(startDate, endDate))
+  if (import.meta.env.DEV && !import.meta.env.TEST) rows.push(...(await import('./devFakeBookings')).fakeSpaceBookings(startDate, endDate))
   const out: Record<string, SpaceBooking[]> = {}
   // reason：SQL 還沒重貼（舊版沒有這欄）時是 undefined，當作沒寫
   for (const r of rows) {

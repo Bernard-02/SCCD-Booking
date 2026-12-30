@@ -87,15 +87,8 @@ begin
       select stock_quantity into v_stock
         from public.equipment where id = v_item.item_id for update;
 
-      select coalesce(sum(oi.quantity), 0) into v_reserved
-        from public.order_items oi
-        join public.orders o on o.id = oi.order_id
-        where oi.item_type = 'equipment'
-          and oi.item_id = v_item.item_id
-          and o.id <> v_order.id
-          and o.status in ('pending', 'in-progress', 'overdue')
-          and o.start_date <= v_new_end
-          and (o.end_date >= v_order.end_date + 1 or o.status = 'overdue');
+      v_reserved := public.equipment_peak_reserved(
+        v_item.item_id, v_order.end_date + 1, v_new_end, v_order.id);
 
       if v_item.quantity > coalesce(v_stock, 0) - v_reserved then
         v_conflicts := v_conflicts || v_item.name;

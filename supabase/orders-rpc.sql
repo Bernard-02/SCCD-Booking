@@ -10,6 +10,45 @@
 -- 加了這欄之後要接著重貼：partial-availability.sql → partial-extend.sql → admin-actions.sql
 alter table public.order_items add column if not exists days date[];
 
+-- 既有資料庫先更新本檔，再更新 partial-availability、modify-order、partial-extend、admin-actions。
+-- 逐日佔用只供 RPC 內部使用。一般設備含首尾兩天，逾期算到查詢結束。
+create or replace function public.equipment_usage_by_day(
+  p_start date, p_end date, p_item text default null, p_exclude bigint default null
+) returns table(item_id text, day date, reserved bigint, on_hold bigint)
+language sql stable security invoker set search_path = public
+as $$
+  select oi.item_id, d.day::date, sum(oi.quantity)::bigint,
+         coalesce(sum(oi.quantity) filter (
+           where (o.status = 'pending' and o.deposit_paid_at is null)
+              or (oi.pickup_pending and o.booking_type = 'little')
+         ), 0)::bigint
+  from public.order_items oi
+  join public.orders o on o.id = oi.order_id
+  cross join lateral generate_series(greatest(o.start_date, p_start)::timestamp,
+    (case when o.status = 'overdue' then p_end else least(o.end_date, p_end) end)::timestamp,
+    interval '1 day') as d(day)
+  where oi.item_type = 'equipment'
+    and (p_item is null or oi.item_id = p_item)
+    and o.id is distinct from p_exclude
+    and o.status in ('pending', 'in-progress', 'overdue')
+    and o.start_date <= p_end and (o.end_date >= p_start or o.status = 'overdue')
+    and (oi.days is null or d.day::date = any(oi.days))
+  group by oi.item_id, d.day;
+$$;
+revoke execute on function public.equipment_usage_by_day(date,date,text,bigint) from public, anon, authenticated;
+
+-- 同一天加總，跨日取最高。雷切機只檢查要借的班次日期。
+create or replace function public.equipment_peak_reserved(
+  p_item text, p_start date, p_end date, p_exclude bigint default null, p_days date[] default null
+) returns bigint
+language sql stable security invoker set search_path = public
+as $$
+  select coalesce(max(u.reserved), 0)
+  from public.equipment_usage_by_day(p_start, p_end, p_item, p_exclude) u
+  where p_days is null or u.day = any(p_days);
+$$;
+revoke execute on function public.equipment_peak_reserved(text,date,date,bigint,date[]) from public, anon, authenticated;
+
 create or replace function public.submit_orders(p_orders jsonb)
 returns text[]
 language plpgsql
@@ -48,6 +87,8 @@ begin
   if v_uid is null then
     raise exception '未登入';
   end if;
+  -- 同一帳號的送單依序執行，後一筆才看得到前一筆新增的未歸還訂單。
+  perform 1 from public.students where id = v_uid for update;
   -- 停權檢查（情境 7）：未完成清潔歸還者不可再使用預約系統（擋送單，不擋登入）
   if (select account_level from public.students where id = v_uid) >= 5 then
     raise exception '帳號已停權（未完成清潔歸還），無法送出預約，請聯絡系學會';
@@ -277,19 +318,9 @@ begin
           end if;
         end if;
 
-        select coalesce(sum(oi.quantity), 0) into v_reserved
-          from public.order_items oi
-          join public.orders o on o.id = oi.order_id
-          where oi.item_type = 'equipment'
-            and oi.item_id = v_item ->> 'item_id'
-            and o.status in ('pending', 'in-progress', 'overdue')
-            and o.start_date <= (v_order ->> 'end_date')::date
-            -- 逾期沒還的單一直佔到還回來（2026-12-01 Bernard：物理上就是借不到），過了歸還日也算
-            and (o.end_date >= (v_order ->> 'start_date')::date or o.status = 'overdue')
-            -- 對方只佔其中幾天（days）：有同一天才算撞；對方整段：我要用的日子有落在他的區間才算
-            and (case when oi.days is null
-                   then exists (select 1 from unnest(v_days) d where d >= o.start_date and (d <= o.end_date or o.status = 'overdue'))
-                   else oi.days && v_days end);
+        v_reserved := public.equipment_peak_reserved(
+          v_item ->> 'item_id', (v_order ->> 'start_date')::date, (v_order ->> 'end_date')::date,
+          null, case when v_shift then v_days end);
 
         if (v_item ->> 'quantity')::int > v_stock - v_reserved then
           raise exception '「%」該時段庫存不足（剩餘 %）',
@@ -468,7 +499,7 @@ drop function if exists public.admin_mark_returned(text, integer);
 drop function if exists public.admin_mark_returned(text, integer, text);
 
 -- 查詢設備在指定時段的佔用量（給型錄顯示可借數量；只回傳統計，不含個資）
--- reserved = pending + in-progress + overdue 的重疊訂單數量；on_hold = 其中押金還沒繳的部分
+-- reserved＝最高單日佔用；on_hold＝待繳全數釋出後，整段最高佔用會減少多少
 --   （待繳押金的單＋小量單取件後新增、尚未點交補押金的品項；已繳待取件與大量單取件後新增＝押金已繳，直接扣）
 --   pickup_pending 欄位見 modify-order.sql（需先執行）
 -- 分時段的設備只佔選的那幾天（order_items.days）：那幾天有落在查詢區間才算
@@ -478,20 +509,9 @@ language sql
 security definer set search_path = public
 stable
 as $$
-  select oi.item_id,
-         sum(oi.quantity)::bigint as reserved,
-         coalesce(sum(oi.quantity) filter (
-           where (o.status = 'pending' and o.deposit_paid_at is null)
-              or (oi.pickup_pending and o.booking_type = 'little')
-         ), 0)::bigint as on_hold
-  from public.order_items oi
-  join public.orders o on o.id = oi.order_id
-  where oi.item_type = 'equipment'
-    and o.status in ('pending', 'in-progress', 'overdue')
-    and o.start_date <= p_end
-    and (o.end_date >= p_start or o.status = 'overdue') -- 逾期沒還一直佔到還回來
-    and (oi.days is null or exists (select 1 from unnest(oi.days) d where d between p_start and p_end))
-  group by oi.item_id;
+  select u.item_id, max(u.reserved), max(u.reserved) - max(u.reserved - u.on_hold)
+  from public.equipment_usage_by_day(p_start, p_end) u
+  group by u.item_id;
 $$;
 
 -- 查詢指定時段被佔用的空間（區塊／教室）id（給地圖與教室列表顯示；不含個資）
