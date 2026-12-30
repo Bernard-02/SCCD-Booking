@@ -46,7 +46,7 @@ language sql
 security definer set search_path = public
 stable
 as $$
-  -- 查無學生列（未登入）回傳 'anon'：NULL 會讓後台 RPC 的 `<> 'admin'` 檢查失效（見 user-role-fix.sql）
+  -- 查無學生列（未登入）回傳 'anon'：NULL 會讓後台 RPC 的 `<> 'admin'` 檢查失效
   select coalesce((select role from public.students where id = auth.uid()), 'anon');
 $$;
 
@@ -152,7 +152,7 @@ create policy "space: admin write" on public.space
   for all using (public.user_role() = 'admin');
 
 -- orders：本人只能讀自己的；admin 全權。學生建單一律走 submit_orders RPC（security definer），
--- 不開直接 insert——否則可繞過庫存／押金／封鎖檢查（見 orders-lockdown.sql）
+-- 不開直接 insert——否則可繞過庫存／押金／封鎖檢查
 create policy "orders: read own" on public.orders
   for select using (student_id = auth.uid());
 create policy "orders: admin all" on public.orders

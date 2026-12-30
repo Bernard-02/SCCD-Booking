@@ -7,7 +7,7 @@
 -- 期限要改：這裡的 interval 和 src/utils/authStorage.ts 的 ADMIN_SESSION_MS 一起改。
 -- 使用方式（2FA 關閉）：先在 SQL Editor 貼上執行（可重複執行），再上線 MFA_ENABLED = false 的前端；順序反了，後台會判定沒權限、把人登出。
 -- 2FA 開回來：先上線 AdminRoute 的 MFA_ENABLED = true（沒有 MfaGate 就沒地方輸入驗證碼，後台會全部失效），再取消下面 aal 那行的註解、重貼這份。
--- 還原：重貼 user-role-fix.sql。
+-- 還原：重貼 schema.sql 裡的 user_role()（create 改成 create or replace）。
 
 -- 先確認讀得到 auth.sessions：user_role() 是全站權限判斷，讀不到會讓所有查詢報錯，這行失敗就整份不套用
 select 1 from auth.sessions limit 1;

@@ -1,15 +1,15 @@
 -- =============================================================
 -- 2026-10-25 後台會員管理改版：預先登記會員（login_allowlist）＋封閉名單登入
--- 使用方式：Supabase Dashboard → SQL Editor → 貼上 → Run（一次性，可重複執行；不必先跑 google-login.sql，這裡自己建表）
+-- 使用方式：Supabase Dashboard → SQL Editor → 貼上 → Run（一次性，可重複執行）
 --
 -- students.id 綁 auth.users，帳號要本人第一次用 Google 登入才會建立。後台「新增會員」因此是「預先登記」：
 -- 寫進 login_allowlist（學號、姓名、Email、身份），會員頁顯示為「未啟用」；本人第一次登入時 trigger 讀這一列，
 -- 用登記的姓名／身份建帳號（系學會＝順便寫進 staff_members），之後這列就不再用（保留不刪，當紀錄）。
 -- **封閉名單（2026-10-25 Bernard 定）：只有登記過的學號／Email 才能登入**，學號符合規則也不再自動放行
--- （原 google-login.sql 的自動放行取消）。上線前要先把全系名單匯入（後台「匯入」）。
+-- （舊版的自動放行取消）。上線前要先把全系名單匯入（後台「匯入」）。
 -- =============================================================
 
--- 表（google-login.sql 也建；這裡重複一次讓本檔可單獨執行）
+-- 表
 create table if not exists public.login_allowlist (
   student_id text primary key,              -- 大寫，例：A111144001
   note text,

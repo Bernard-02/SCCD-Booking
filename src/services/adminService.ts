@@ -233,7 +233,7 @@ export async function deleteMember(id: string): Promise<{ ok: boolean; message?:
   return { ok: true }
 }
 
-// ---- 預先登記／登入例外名單（login_allowlist，見 supabase/google-login.sql＋members-v2.sql）----
+// ---- 預先登記／登入例外名單（login_allowlist，見 supabase/members-v2.sql）----
 // 後台「新增會員」寫這裡（帳號要本人第一次 Google 登入才會建）；trigger 在第一次登入時套用登記的姓名／身份。
 // 學號不符「A＋入學年＋141／144」的也要先登記才能登入。只在第一次登入（建帳號）時檢查
 export interface AllowEntry {
