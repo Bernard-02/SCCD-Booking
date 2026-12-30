@@ -213,7 +213,7 @@ const Footer: React.FC = () => {
                   >
                     <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>{icon}</span>
                     <span className="flex-1">{t(en, zh)}</span>
-                    <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>arrow_outward</span>
+                    <span className="material-symbols-outlined" style={{ fontSize: '16px' }}>arrow_outward</span>
                   </a>
                 ))}
               </div>

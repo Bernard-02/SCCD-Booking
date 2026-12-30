@@ -4,9 +4,10 @@
  */
 
 import { BTN } from '@/components/common/btn'
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react'
 import { toDateKey } from './cart/cartHelpers'
 import { fetchBlackouts } from '../services/ordersService'
+import { lastBookableDay } from '../utils/timeUtils'
 import { useAuth } from '../contexts/AuthContext'
 import { useT } from '../stores/langStore'
 import { useIsMobile } from '../hooks/useIsMobile'
@@ -21,8 +22,10 @@ interface CalendarProps {
   maxStartDate?: Date
   maxDays?: number
   // compact＝後台篩選的下拉月曆：小字、單月（搭配 isMobile）、翻月不受今天限制
-  // scroll＝lg 以下日期列的日曆面板（DatePickerBar）：本月起三個月直排往下捲、沒有翻月箭頭，星期列固定在上面
+  // scroll＝lg 以下日期列的日曆面板（DatePickerBar）：本月起直排往下捲、沒有翻月箭頭，星期列固定在上面
   variant?: 'default' | 'dialog' | 'compact' | 'scroll'
+  /** scroll：所在的面板開著沒（面板一直掛著時要傳）；每次打開捲到第一個能選的那一週 */
+  open?: boolean
   originalStartDate?: string
   originalEndDate?: string
 }
@@ -67,6 +70,7 @@ const Calendar: React.FC<CalendarProps> = ({
   maxStartDate,
   maxDays = 30,
   variant = 'default',
+  open = true,
   originalStartDate,
   originalEndDate
 }) => {
@@ -97,6 +101,16 @@ const Calendar: React.FC<CalendarProps> = ({
     })
     return () => { alive = false }
   }, [isPrivileged])
+
+  // scroll：打開時直接從第一個能選的那一週開始（2026-12-29 Bernard：月底打開前面幾排都是灰的）；寒暑假抓到後再對一次
+  const scrollRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const box = scrollRef.current
+    const cell = box?.querySelector('.cursor-pointer[data-date]')
+    if (!open || !box || !cell) return
+    const title = box.querySelector('[data-month]')!.getBoundingClientRect().height // 月份黏在上緣，讓出它的高度
+    box.scrollTop += cell.getBoundingClientRect().top - box.getBoundingClientRect().top - title
+  }, [open, blackouts])
 
   const isBlackout = (dateOnly: Date): boolean =>
     blackouts.some(r => dateOnly >= r.start && dateOnly <= r.end)
@@ -190,10 +204,10 @@ const Calendar: React.FC<CalendarProps> = ({
           const currentDateOnly = new Date(currentDateIterator)
           currentDateOnly.setHours(0, 0, 0, 0)
 
-          // 檢查是否為過期日期範圍和有效日期範圍（在 dialog variant 且有原始日期時）
+          // 檢查是否為過期日期範圍和有效日期範圍（改日期視窗會傳原始日期）
           let isExpiredRange = false
           let isValidRange = false
-          if (variant === 'dialog' && originalStartDate && originalEndDate) {
+          if (originalStartDate && originalEndDate) {
             const origStart = new Date(originalStartDate)
             origStart.setHours(0, 0, 0, 0)
             const origEnd = new Date(originalEndDate)
@@ -221,7 +235,8 @@ const Calendar: React.FC<CalendarProps> = ({
             // 使用 startDate 計算範圍
             const baseDate = startDate
             const daysDifference = Math.ceil((currentDateOnly.getTime() - baseDate!.getTime()) / (1000 * 60 * 60 * 24))
-            isOutOfRange = daysDifference > maxDays
+            // 跨過寒暑假的歸還日也不能選（原本看起來能選、點了沒反應）
+            isOutOfRange = daysDifference > maxDays || rangeHitsBlackout(startDate, currentDateOnly)
           } else if (maxStartDate) {
             isOutOfRange = currentDateOnly > maxStartDate
           }
@@ -317,44 +332,38 @@ const Calendar: React.FC<CalendarProps> = ({
     )
   }
 
-  const maxMonthIndex = monthIndex(today) + 2
+  // 前台列到租得到的最後一天那個月（lastBookableDay）
+  const maxMonthIndex = variant === 'compact' ? monthIndex(today) + 2 : monthIndex(lastBookableDay(maxStartDate, maxDays, blackouts))
   const canGoNext = () => {
     if (variant === 'compact') return monthIndex(currentDate) < maxMonthIndex
-    const currentMonth = today.getMonth()
-    const currentYear = today.getFullYear()
-    return (
-      currentDate.getFullYear() < currentYear ||
-      (currentDate.getFullYear() === currentYear && currentDate.getMonth() < currentMonth + 1)
-    )
+    return monthIndex(currentDate) + (isMobile ? 0 : 1) < maxMonthIndex // 桌機一次兩個月
   }
 
   const handlePrevMonth = () => {
     if (canGoPrev()) {
-      const newDate = new Date(currentDate)
-      newDate.setMonth(newDate.getMonth() - 1)
-      setCurrentDate(newDate)
+      setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth() - 1, 1))
     }
   }
 
   const handleNextMonth = () => {
     if (canGoNext()) {
-      const newDate = new Date(currentDate)
-      newDate.setMonth(newDate.getMonth() + 1)
-      setCurrentDate(newDate)
+      setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 1)) // 從 1 號算：31 號直接加一個月會跳過小月
     }
   }
 
-  // scroll：三個月＝桌機翻得到的範圍（本月～下下月），該月幾行就幾行。星期列固定在上面、只有月份那塊捲
-  // （不用 sticky：捲上去的數字會從星期列上面透出來）；外層要是 flex 直排、給高度。每欄置中、月份置中（2026-11-30）
+  // scroll：月份範圍同桌機翻得到的（本月～maxMonthIndex），該月幾行就幾行。星期列固定在上面、只有月份那塊捲
+  // （不用 sticky：捲上去的數字會從星期列上面透出來）；外層要是 flex 直排、給高度。每欄置中、月份置中（2026-11-30）。
+  // 星期列下面固定留 16px，捲上去的數字不會貼著它（2026-12-28 Bernard，原本 8）；第一個月的上距少 8，沒捲的時候位置不變
   if (variant === 'scroll') {
-    const months = [0, 1, 2].map(i => generateMonthCalendar(new Date(today.getFullYear(), today.getMonth() + i, 1)))
+    const months = Array.from({ length: maxMonthIndex - monthIndex(today) + 1 }, (_, i) => generateMonthCalendar(new Date(today.getFullYear(), today.getMonth() + i, 1)))
     return (
       <div className="flex-1 min-h-0 flex flex-col">
-        <div className="flex-shrink-0 grid grid-cols-7 gap-1 pt-2 pb-2">{months[0].weekdayCells}</div>
-        <div className="flex-1 min-h-0 overflow-y-auto pb-6">
+        <div className="flex-shrink-0 grid grid-cols-7 gap-1 pt-2 pb-4">{months[0].weekdayCells}</div>
+        <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto pb-6">
           {months.map(m => (
-            <div key={m.title} className="pt-4">
-              <div className="text-white text-sm font-english text-center pb-4">{m.title}</div>
+            <div key={m.title} className="pt-4 first:pt-2">
+              {/* 月份黏在上緣（底色＝面板），捲到月中也知道是哪個月 */}
+              <div data-month className="sticky top-0 z-10 bg-gray-darker text-white text-sm font-english text-center pb-4">{m.title}</div>
               <div className="grid grid-cols-7 gap-1 auto-rows-[2.75rem]">{m.dateCells}</div>
             </div>
           ))}
@@ -507,7 +516,7 @@ const Calendar: React.FC<CalendarProps> = ({
                   key={m}
                   disabled={!ok}
                   onClick={() => { setCurrentDate(new Date(picker.year, m, 1)); setPicker(null) }}
-                  className={`h-9 rounded-lg text-xs ${current ? 'bg-white text-black cursor-pointer' : 'text-white cursor-pointer enabled:hover:bg-gray-dark disabled:cursor-not-allowed disabled:opacity-20'}`}
+                  className={`h-9 rounded-lg text-xs ${current ? 'bg-white text-black cursor-pointer' : 'text-white cursor-pointer enabled:hover:bg-gray-mid disabled:cursor-not-allowed disabled:opacity-20'}`}
                 >
                   {t(MONTH_NAMES[m], zh)}
                 </button>

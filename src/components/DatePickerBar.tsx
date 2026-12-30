@@ -2,18 +2,18 @@
  * 時間選擇欄組件
  * Fixed 在 main 內部底部的日期選擇器
  * 支援設備和空間各自獨立的日期選擇
- * 桌機（lg 以上）：一列（類型、起訖日、重置〔icon＋字〕、已選日期），點起租日往上展開雙月日曆，選完歸還日自動收。
- * lg 以下（2026-11-19 改版）：收著只有一列（起訖日＋類型 chip＋編輯鈕）；按下去展開選類型、已選日期、起訖日，OK 收起；
- * 再點起訖日才開整頁日曆（三個月往下捲、右上重置），日曆裡選的是暫存，按確定才寫入。類型與已選日期是點了就套用，OK 只是收起。
+ * 桌機（lg 以上）：一列（類型、起訖日、重置〔icon＋字〕），點起租日往上展開雙月日曆，選完歸還日自動收。
+ * lg 以下（2026-11-19 改版，2026-12-28 Bernard 再改）：頁面上只有類型 chip 一排、日期＋編輯鈕一排；按下去從下往上滑出面板選類型（膠囊開關）、起訖日，確定收起；
+ * 再點起訖日，日曆面板疊在上面（月份往下捲、底部重置），日曆裡選的是暫存，按確定才寫入。類型是點了就套用，OK 只是收起。
+ * 「已選日期」清單 2026-12-28 拿掉（Bernard）：一類一次只有一張單，日期列本來就跟著購物車那張，沒有別的可選。
  * 購物車裡已有這一類的單（還沒送出）時，日期就是那張單的（2026-11-20）：顯示它的日期與類型、不能另選，過期的也照樣顯示（黃字＋已過期）；
  * 點日期＝改這張單的日期（DateEditDialog，購物車裡的東西一起改），或到購物車清掉。
  */
 
-import { BTN, BTN_INVERT, BTN_TOOL, CHIP } from '@/components/common/btn'
+import { BTN, BTN_INVERT, CHIP } from '@/components/common/btn'
 import React, { useState, useEffect, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Calendar from './Calendar'
-import Collapse from './common/Collapse'
 import BottomSheet from './common/BottomSheet'
 import DateEditDialog from './cart/DateEditDialog'
 import { cartKey, readCart, writeCart, formatYmd, formatDate as formatDateFull, toDateKey } from './cart/cartHelpers'
@@ -28,14 +28,9 @@ import { maxRentalDays } from '../utils/gradeUtils'
 import type { BookingType, CartItem } from '../types/equipment'
 import { useT } from '../stores/langStore'
 import CloseButton from './common/CloseButton'
-import { useBundles } from '../services/equipmentService'
-import { calcBundles } from '../utils/bundleUtils'
+import PillSwitch from './common/PillSwitch'
 import { useMedia } from '../hooks/useIsMobile'
 import { useEnterConfirm } from '../hooks/useEnterConfirm'
-import { usePopExit } from '../hooks/useDialogExit'
-
-// 白底黑字的主要動作鈕（同清單頁的送出）
-const CTA = `w-full h-12 flex items-center justify-center rounded-lg text-sm whitespace-nowrap bg-white text-black ${BTN}`
 
 // 未歸還的訂單（見元件裡的 openOrders）；上次查到的留在模組層，依學號分開，換帳號不會拿到上一個人的
 type OpenOrder = { rentalNumber: string; startDate: string; endDate: string; isEquip: boolean; isMass: boolean; modifiable: boolean }
@@ -51,15 +46,12 @@ const DatePickerBar: React.FC<DatePickerBarProps> = ({ type }) => {
   const navigate = useNavigate()
   const { confirm, confirmDialog } = useConfirmDialog()
   const { showToast, toastElement } = useToast()
-  const bundles = useBundles()
   const [isExpanded, setIsExpanded] = useState(false)
   const [originalDates, setOriginalDates] = useState<{
     startDate: Date | null
     endDate: Date | null
   }>({ startDate: null, endDate: null })
-  const [showExistingDates, setShowExistingDates] = useState(false)
-  const existingExit = usePopExit() // 已選日期收起時縮回去
-  // 已選日期中過期的時段：點擊後直接開啟日期編輯對話框
+  // 正在改日期的那張購物車的單（DateEditDialog）
   const [editingExpired, setEditingExpired] = useState<{
     startDate: string
     endDate: string
@@ -95,7 +87,7 @@ const DatePickerBar: React.FC<DatePickerBarProps> = ({ type }) => {
 
   // lg 以下的版面（同設備／空間頁左欄收到上方的分界）
   const compact = useMedia('(width < 64rem)')
-  const [editing, setEditing] = useState(false) // 展開選類型與日期；預設收著
+  const [editing, setEditing] = useState(false) // 選類型與日期的面板
   // 日曆面板：開著時的暫存選擇，按確定才寫入。關掉時 draft 留著，面板滑下去的過程日期才不會先消失
   const [calOpen, setCalOpen] = useState(false)
   const [draft, setDraft] = useState<{ start: Date | null; end: Date | null }>({ start: null, end: null })
@@ -107,6 +99,7 @@ const DatePickerBar: React.FC<DatePickerBarProps> = ({ type }) => {
     else setSpaceDates(draft.start, draft.end, bookingType)
     setCalOpen(false)
   }
+  useEnterConfirm(compact && editing, () => setEditing(false))
   useEnterConfirm(compact && calOpen, confirmDraft, canConfirmDraft)
 
   const minSelectableDate = minStartDate(type, bookingType)
@@ -400,86 +393,7 @@ const DatePickerBar: React.FC<DatePickerBarProps> = ({ type }) => {
   const littleStyles = getButtonStyles(bookingType === 'little')
   const massStyles = getButtonStyles(isMass)
 
-  // 從購物車獲取已選日期（僅未過期的）
-  const existingCartDates = useMemo(() => {
-    try {
-      const cart = readCart()
-      const today = new Date()
-      today.setHours(0, 0, 0, 0)
-
-      // 先計算每個時段的小量設備件數，用於檢查 9 件限制（僅計設備、整組算 1 件；空間由押金 cap 限量）
-      const periodItems = new Map<string, CartItem[]>()
-
-      cart.forEach(item => {
-        // 檢查是否過期
-        const itemStartDate = new Date(item.startDate)
-        itemStartDate.setHours(0, 0, 0, 0)
-        if (itemStartDate < today) return
-
-        if (item.category === 'equipment' && (item.bookingType || 'little') === 'little') {
-          const periodKey = `${item.startDate}_${item.endDate}`
-          periodItems.set(periodKey, [...(periodItems.get(periodKey) || []), item])
-        }
-      })
-      const periodTotals = new Map([...periodItems].map(([k, items]) => [k, calcBundles(items, bundles).units]))
-
-      // 按 category 過濾並去重（過期時段保留，以 isExpired 標記，點擊改為編輯日期）
-      const filteredCart = cart.filter(item => {
-        const itemCategory = item.category === 'equipment' ? 'equipment' : 'space'
-        return itemCategory === type
-      })
-
-      // 按日期分組（去重並計算數量）
-      const dateGroups = new Map<string, {
-        startDate: string
-        endDate: string
-        bookingType: BookingType
-        itemCount: number
-        isDisabled: boolean
-        isExpired: boolean
-      }>()
-
-      filteredCart.forEach(item => {
-        const key = `${item.startDate}_${item.endDate}_${item.bookingType || 'little'}`
-        if (!dateGroups.has(key)) {
-          const periodKey = `${item.startDate}_${item.endDate}`
-          const bookingType = item.bookingType || 'little'
-          const periodTotal = periodTotals.get(periodKey) || 0
-
-          const isExpired = periodExpired(item.startDate)
-
-          // 小量訂單且已達到 9 件限制時禁用（過期時段不禁用，開放點擊編輯日期）
-          const isDisabled = !isExpired && type === 'equipment' && bookingType === 'little' && periodTotal >= 9
-
-          dateGroups.set(key, {
-            startDate: item.startDate,
-            endDate: item.endDate,
-            bookingType: bookingType,
-            itemCount: 0,
-            isDisabled: isDisabled,
-            isExpired: isExpired
-          })
-        }
-
-        const group = dateGroups.get(key)!
-        // 計算數量：設備使用 quantity，空間每個 item 算 1
-        if (item.category === 'equipment') {
-          group.itemCount += item.quantity
-        } else {
-          group.itemCount += 1
-        }
-      })
-
-      // 轉換為數組並排序（最近的日期在前）
-      return Array.from(dateGroups.values()).sort((a, b) => {
-        return new Date(a.startDate).getTime() - new Date(b.startDate).getTime()
-      })
-    } catch {
-      return []
-    }
-  }, [type, cartVersion, bundles, studentId])
-
-  // 處理選擇已有日期
+  // 把日期列設成某張單的日期與類型
   const handleSelectExistingDate = (startDate: string, endDate: string, selectedBookingType: BookingType) => {
     const start = new Date(startDate)
     const end = new Date(endDate)
@@ -491,9 +405,6 @@ const DatePickerBar: React.FC<DatePickerBarProps> = ({ type }) => {
     } else {
       setSpaceDates(start, end, selectedBookingType)
     }
-
-    // 關閉彈出視窗
-    setShowExistingDates(false)
   }
 
   // 確認編輯過期時段的日期：更新購物車後直接帶入新日期
@@ -514,32 +425,16 @@ const DatePickerBar: React.FC<DatePickerBarProps> = ({ type }) => {
     setCartVersion(v => v + 1)
   }
 
-  // 點擊外部關閉彈出視窗
-  useEffect(() => {
-    if (!showExistingDates) return
-
-    const handleClickOutside = (e: MouseEvent) => {
-      const target = e.target as HTMLElement
-      // 如果點擊的不是彈出視窗或按鈕本身，關閉彈出視窗
-      if (!target.closest('.existing-dates-popup') && !target.closest('.existing-dates-btn')) {
-        setShowExistingDates(false)
-      }
-    }
-
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [showExistingDates])
-
   // ---- 兩種版面共用的幾塊 ----
   const typeText = (bt: BookingType) =>
     type === 'space' ? (isMassType(bt) ? t('Group', '團體') : t('Personal', '個人')) : (isMassType(bt) ? t('Mass', '大量') : t('Light', '小量'))
 
-  // 租借類型選擇 - 橫向排列
+  // 租借類型選擇（桌機）- 橫向排列；lg 以下是膠囊開關
   const typeRadios = (
-    <div className="flex items-center gap-8 max-md:gap-4 flex-shrink-0">
+    <div className="flex items-center gap-8 flex-shrink-0">
       <button
         onClick={() => handleBookingTypeChange('little')}
-        className="group/radio flex items-center gap-2 max-lg:h-11 cursor-pointer"
+        className="group/radio flex items-center gap-2 cursor-pointer"
       >
         <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center flex-shrink-0 ${littleStyles.radio}`}>
           {bookingType === 'little' && (
@@ -551,7 +446,7 @@ const DatePickerBar: React.FC<DatePickerBarProps> = ({ type }) => {
 
       <button
         onClick={() => handleBookingTypeChange(type === 'space' ? 'mass-group' : 'mass-personal')}
-        className="group/radio flex items-center gap-2 max-lg:h-11 cursor-pointer"
+        className="group/radio flex items-center gap-2 cursor-pointer"
       >
         <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center flex-shrink-0 ${massStyles.radio}`}>
           {(isMass) && (
@@ -560,91 +455,6 @@ const DatePickerBar: React.FC<DatePickerBarProps> = ({ type }) => {
         </div>
         <span className={`text-xs leading-tight ${massStyles.text}`}>{typeText('mass-personal')}</span>
       </button>
-    </div>
-  )
-
-  // 已選日期：灰底 icon＋文字鈕（同重置鈕；icon 側 padding 少 4px），購物車沒有日期時 20% 透明；清單開著＝active 白底黑字
-  const existingBtn = (
-    <button
-      onClick={() => setShowExistingDates(!showExistingDates)}
-      disabled={existingCartDates.length === 0}
-      className={`existing-dates-btn flex items-center gap-2 max-md:gap-1 pl-3 pr-4 max-md:pl-2 max-md:pr-2.5 py-2 max-lg:h-11 rounded-lg text-sm whitespace-nowrap ${showExistingDates ? 'bg-white text-black cursor-pointer' : `bg-gray-dark text-white ${BTN_INVERT}`}`}
-    >
-      <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>event_available</span>
-      {t('Exist Cart', '已選日期')}
-    </button>
-  )
-
-  // 已選日期的彈出視窗：桌機在按鈕上方；lg 以下掛在日期列最外層（展開的那塊有 overflow-hidden 會裁掉），整列的上方靠右
-  const existingPopup = showExistingDates && existingCartDates.length > 0 && (
-    <div ref={existingExit} className="existing-dates-popup pop-in origin-bottom-right absolute bottom-full right-0 mb-8 max-lg:right-[var(--gutter)] max-lg:mb-2 bg-gray-darker border-[1.5px] border-gray-mid rounded-2xl min-w-[min(360px,calc(100vw-3rem))] max-h-[400px] overflow-y-auto z-[100]">
-      {/* 標題＋右邊 X 關閉（24px 的鈕，跟下面選中的勾圈同寬、同一條右緣） */}
-      <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-gray-mid">
-        <span className="text-sm text-white">{t('Existing Cart Dates', '購物車已選日期')}</span>
-        <CloseButton onClick={() => setShowExistingDates(false)} label={t('Close', '關閉')} />
-      </div>
-
-      {/* 日期列表 - 以分隔線方式呈現 */}
-      <div className="flex flex-col">
-        {existingCartDates.map((dateGroup, index) => {
-          const isCurrentSelection =
-            startDate && toDateKey(startDate) === dateGroup.startDate &&
-            endDate && toDateKey(endDate) === dateGroup.endDate &&
-            bookingType === dateGroup.bookingType
-
-          return (
-            <button
-              key={index}
-              onClick={() => {
-                if (dateGroup.isDisabled) return
-                if (dateGroup.isExpired) {
-                  // 過期時段：改為開啟日期編輯對話框
-                  setEditingExpired({
-                    startDate: dateGroup.startDate,
-                    endDate: dateGroup.endDate,
-                    bookingType: dateGroup.bookingType
-                  })
-                  setShowExistingDates(false)
-                } else {
-                  handleSelectExistingDate(dateGroup.startDate, dateGroup.endDate, dateGroup.bookingType)
-                }
-              }}
-              disabled={dateGroup.isDisabled}
-              aria-current={isCurrentSelection || undefined}
-              className={`existing-date-item flex items-center gap-3 text-left py-3 px-4 ${
-                index !== 0 ? 'border-t border-gray-mid' : ''
-              } ${isCurrentSelection ? 'bg-white cursor-pointer' : 'cursor-pointer enabled:hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-20'}`}
-              /* hover＝灰底，同通知面板的一則（2026-12-08 Bernard，原本整顆 50%） */
-            >
-              <div className="flex-1 min-w-0">
-              {/* 日期範圍 + 數量 */}
-              <div className={`text-xs font-english mb-1 ${
-                isCurrentSelection ? 'text-black' : dateGroup.isDisabled ? 'text-gray-mid' : 'text-white'
-              }`}>
-                {formatDateFull(dateGroup.startDate)} - {formatDateFull(dateGroup.endDate)} ({dateGroup.itemCount})
-              </div>
-
-              {/* 類型文字 - 灰色 */}
-              <div className={`text-xs font-english flex items-center gap-2 ${isCurrentSelection ? 'text-gray-mid' : 'text-gray-light'}`}>
-                {typeText(dateGroup.bookingType)}
-                {dateGroup.isDisabled && (
-                  <span className="text-xs text-gray-mid">
-                    {t('(Limit reached)', '(已達上限)')}
-                  </span>
-                )}
-                {dateGroup.isExpired && (
-                  <span className="text-xs text-yellow">
-                    <span>{t('Expired', '已過期，點擊重選日期')}</span>
-                  </span>
-                )}
-              </div>
-              </div>
-              {/* 目前選中的那組日期：右邊打勾，圈＋勾同清單選取訂單的圈（2026-12-03 Bernard），白底上用黑色 */}
-              {isCurrentSelection && <span className="material-symbols-outlined text-black" style={{ fontSize: '24px' }} aria-hidden="true">check_circle</span>}
-            </button>
-          )
-        })}
-      </div>
     </div>
   )
 
@@ -677,68 +487,85 @@ const DatePickerBar: React.FC<DatePickerBarProps> = ({ type }) => {
 
   // ---- lg 以下 ----
   if (compact) {
-    // 起租日／歸還日兩欄（展開的那塊與日曆底部共用）
-    const dateCols = (start: Date | null, end: Date | null, expired = false) =>
-      ([[t('Start Date', '起租日'), start], [t('End Date', '歸還日'), end]] as const).map(([label, date]) => (
-        <span key={label} className="flex-1 min-w-0 flex flex-col">
-          <span className="text-xs text-gray-light leading-tight">{label}</span>
-          <span className={`text-md font-english ${expired ? 'text-yellow' : 'text-white'}`}>{formatDate(date)}</span>
-        </span>
-      ))
+    const noDates = !startDate && !endDate
+    const dateColor = cartExpired ? 'text-yellow' : noDates ? 'text-gray-light' : 'text-white' // 還沒選＝灰字「起租日」「歸還日」，選了換成日期、白字（2026-12-28 Bernard）
+    const startText = startDate ? <span className="font-english">{formatDate(startDate)}</span> : t('Start Date', '起租日')
+    const endText = endDate ? <span className="font-english">{formatDate(endDate)}</span> : t('End Date', '歸還日')
+    const expiredNote = cartExpired && <span className="text-xs text-yellow">{t('Expired — pick new dates', '已過期，請重選日期')}</span>
 
     return (
       <div className="relative flex-shrink-0 z-20 bg-black">
         {/* 四邊都有 padding（左右＝container）：上面的清單捲到這一塊的上緣為止，不另外留邊（2026-11-29） */}
         <div className="container py-4">
-          {/* 收著：起訖日、類型、編輯鈕（整列都能點） */}
-          <Collapse open={!editing}>
-            <button
-              type="button"
-              onClick={() => setEditing(true)}
-              aria-label={`${formatDate(startDate)} – ${formatDate(endDate)} ${typeText(bookingType)}, ${t('Edit', '編輯')}`}
-              className="group w-full flex items-center gap-2 text-left text-white cursor-pointer"
-            >
-              <span className="flex-1 min-w-0 flex flex-col">
-                <span className={`font-english text-sm whitespace-nowrap ${cartExpired ? 'text-yellow' : ''}`}>{formatDate(startDate)} – {formatDate(endDate)}</span>
-                {cartExpired && <span className="text-2xs text-yellow">{t('Expired — pick new dates', '已過期，請重選日期')}</span>}
+          {/* 類型 chip 一排、日期＋編輯鈕一排（整塊都能點） */}
+          <button
+            type="button"
+            onClick={() => setEditing(true)}
+            aria-haspopup="dialog"
+            aria-label={`${noDates ? t('No dates selected', '還沒選日期') : `${formatDate(startDate)} – ${formatDate(endDate)}`} ${typeText(bookingType)}, ${t('Edit', '編輯')}`}
+            className="group w-full flex flex-col gap-2 text-left cursor-pointer"
+          >
+            <span className="flex items-center gap-2">
+              <span className={`${CHIP} bg-gray-dark text-white`}>{typeText(bookingType)}</span>
+              {expiredNote}
+            </span>
+            <span className="w-full flex items-center justify-between gap-3">
+              {/* 還沒選＝小一級（同面板裡的框）；中間的線也同面板 24px */}
+              <span className={`flex items-center gap-3 whitespace-nowrap ${noDates ? 'text-sm' : 'text-lg'} ${dateColor}`}>
+                <span>{startText}</span>
+                <span aria-hidden="true" className="w-6 h-0.5 bg-current" />
+                <span>{endText}</span>
               </span>
-              <span className={`${CHIP} bg-gray-dark`}>{typeText(bookingType)}</span>
-              <span className="w-9 h-9 flex-shrink-0 flex items-center justify-center rounded-lg bg-gray-dark group-hover:bg-white group-hover:text-black">
+              <span className="w-9 h-9 flex-shrink-0 flex items-center justify-center rounded-lg bg-gray-dark text-white group-hover:bg-white group-hover:text-black">
                 <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>edit</span>
               </span>
-            </button>
-          </Collapse>
-
-          {/* 展開：類型＋已選日期／起訖日（點了開日曆）／OK */}
-          <Collapse open={editing}>
-            <div className="flex flex-col gap-3">
-              <div className="flex items-center justify-between gap-2">
-                {typeRadios}
-                {existingBtn}
-              </div>
-              <button
-                type="button"
-                onClick={handleStartDateClick}
-                className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg border border-gray-mid text-left ${BTN}`}
-              >
-                {dateCols(startDate, endDate, cartExpired)}
-                <span className="material-symbols-outlined text-gray-light">calendar_month</span>
-              </button>
-              <button type="button" onClick={() => { setEditing(false); setShowExistingDates(false) }} className={CTA}>
-                {t('OK', '確定')}
-              </button>
-            </div>
-          </Collapse>
+            </span>
+          </button>
         </div>
 
-        {existingPopup}
+        {/* 選類型與日期的面板（2026-12-28 Bernard：同日曆，從下往上滑出、上面兩角圓、有把手；原本在原地展開）。
+            日曆疊在它上面，Esc 只關最上面那個 */}
+        <BottomSheet open={editing} onClose={() => { if (!calOpen) setEditing(false) }} label={t('Booking type and dates', '租借類型與日期')}>
+          <div className="flex flex-col gap-4 px-6 max-md:px-4 pt-2 pb-4">
+            <div className="flex items-center gap-3">
+              <PillSwitch
+                label={t('Booking type', '租借類型')}
+                options={[typeText('little'), typeText('mass-personal')]}
+                second={isMass}
+                onChange={mass => handleBookingTypeChange(!mass ? 'little' : type === 'space' ? 'mass-group' : 'mass-personal')}
+              />
+              {expiredNote}
+            </div>
+            {/* 起租日、歸還日各佔一半、都靠左，正中間一條 24px 的線（自己畫、不用 – 字元：選了日期前後長度和位置都不變）；選了之後日期上面一行小字標題（2026-12-28 Bernard）。
+                四邊內距 16px：字都 leading-none，看到的留白才是 16；內容固定高 36（12＋6＋18），還沒選（小一級）時框一樣高 */}
+            <button
+              type="button"
+              onClick={handleStartDateClick}
+              className={`relative w-full p-4 grid grid-cols-2 gap-18 rounded-lg border-[1.5px] border-gray-mid text-left whitespace-nowrap ${noDates ? 'text-sm !leading-none' : 'text-md !leading-none'} ${dateColor} ${BTN}`}
+            >
+              {([[t('Start Date', '起租日'), startText], [t('End Date', '歸還日'), endText]] as const).map(([label, text]) => (
+                <span key={label} className="h-9 flex items-center">
+                  <span className="flex flex-col gap-1.5">
+                    {!noDates && <span className="text-xs !leading-none text-gray-light">{label}</span>}
+                    <span>{text}</span>
+                  </span>
+                </span>
+              ))}
+              <span aria-hidden="true" className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-6 h-0.5 bg-current" />
+            </button>
+            <button type="button" onClick={() => setEditing(false)} className={`w-full h-11 rounded-full text-sm leading-none bg-white text-black ${BTN}`}>
+              {t('OK', '確定')}
+            </button>
+          </div>
+        </BottomSheet>
 
         {/* 日曆面板（2026-11-30，同設備頁的明細面板，從下往上滑出、不蓋滿整頁）：把手／點外面／Esc＝關（不寫入），
-            星期列固定、三個月往下捲，底部左重置、右確定（按了才寫入）。選了哪幾天看日曆上的顏色，不另外列起訖日 */}
+            星期列固定、月份往下捲，底部左重置、右確定（按了才寫入）。選了哪幾天看日曆上的顏色，不另外列起訖日 */}
         <BottomSheet open={calOpen} onClose={() => setCalOpen(false)} label={t('Select Dates', '選擇日期')} className="h-[80dvh]">
-          <div className="flex-1 min-h-0 flex flex-col px-6">
+          <div className="flex-1 min-h-0 flex flex-col px-6 max-md:px-4">
             <Calendar
               variant="scroll"
+              open={calOpen}
               startDate={draft.start}
               endDate={draft.end}
               onDateSelect={(start, end) => {
@@ -750,22 +577,23 @@ const DatePickerBar: React.FC<DatePickerBarProps> = ({ type }) => {
               {...calendarLimits}
             />
           </div>
-          {draftLate && <p className="flex-shrink-0 px-6 text-xs text-yellow">{lateReturnMsg()}</p>}
-          <div className="flex-shrink-0 flex items-center justify-between gap-4 px-6 py-4">
+          {draftLate && <p className="flex-shrink-0 px-6 max-md:px-4 text-xs text-yellow">{lateReturnMsg()}</p>}
+          {/* 兩顆都 44px（2026-12-28 Bernard）：重置＝icon＋灰字、沒有底，左緣約對齊日期第一欄的數字，確定＝膠囊、同上一個面板 */}
+          <div className="flex-shrink-0 flex items-center justify-between gap-4 px-6 max-md:px-4 py-4">
             <button
               type="button"
               onClick={() => { setDraft({ start: null, end: null }); setDraftLate(false) }}
               disabled={!draft.start}
-              className={`${BTN_TOOL} ${BTN_INVERT}`}
+              className={`h-11 pl-2 pr-3 flex items-center gap-1 text-sm leading-none whitespace-nowrap text-gray-light ${BTN}`}
             >
-              <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>refresh</span>
+              <span className="material-symbols-outlined" style={{ fontSize: '20px' }} aria-hidden="true">refresh</span>
               {t('Reset', '重置')}
             </button>
             <button
               type="button"
               onClick={confirmDraft}
               disabled={!canConfirmDraft}
-              className={`h-11 px-8 flex items-center justify-center rounded-lg text-sm whitespace-nowrap bg-white text-black ${BTN}`}
+              className={`h-11 px-6 rounded-full text-sm leading-none whitespace-nowrap bg-white text-black ${BTN}`}
             >
               {t('Confirm', '確定')}
             </button>
@@ -820,9 +648,9 @@ const DatePickerBar: React.FC<DatePickerBarProps> = ({ type }) => {
         <div className="w-[20%] flex-shrink-0"></div>
 
         {/* 右側內容區域：80% */}
-        {/* @container ＋ 欄寬不足時縮日期字級與間距（不能用 overflow-x 捲動——會把 Exist Cart 彈出視窗一起裁掉）。
+        {/* @container ＋ 欄寬不足時縮日期字級與間距。
             欄寬 < 1140 日期字縮一級（有「已過期」時一行要 1134）；再窄（欄寬 < 950，視窗大約 1270 以下）排成三欄（2026-12-18 Bernard：原本擠成兩行、按鈕掉到第二行）：
-            左 類型上下排、中 日期置中、右 兩顆按鈕上下排靠左 */}
+            左 類型上下排、中 日期置中、右 重置 */}
         <div className="w-[80%] @container overflow-visible">
           <div className="flex items-center gap-12 @max-[1140px]:gap-8 @max-[950px]:gap-6">
             {/* 租借類型；窄的時候上下排 */}
@@ -853,9 +681,9 @@ const DatePickerBar: React.FC<DatePickerBarProps> = ({ type }) => {
               </div>
             </div>
 
-            {/* 右邊群組：操作按鈕 - Reset + Exist Cart；窄的時候上下排、靠左 */}
-            <div className="flex items-center gap-2 flex-shrink-0 relative ml-auto @max-[950px]:ml-0 @max-[950px]:flex-col @max-[950px]:items-start">
-              {/* 重置：icon＋文字，樣子同旁邊的「已選日期」（2026-12-04 Bernard：原本只有 icon，看不出是清掉日期） */}
+            {/* 右邊群組：重置 */}
+            <div className="flex items-center flex-shrink-0 ml-auto @max-[950px]:ml-0">
+              {/* 重置：icon＋文字，（2026-12-04 Bernard：原本只有 icon，看不出是清掉日期） */}
               <button
                 disabled={!isResetEnabled}
                 onClick={handleReset}
@@ -864,9 +692,6 @@ const DatePickerBar: React.FC<DatePickerBarProps> = ({ type }) => {
                 <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>refresh</span>
                 {t('Reset', '重置')}
               </button>
-
-              {existingBtn}
-              {existingPopup}
             </div>
           </div>
         </div>

@@ -1,7 +1,7 @@
 /**
  * Header 組件
  * 桌機：左 logo（回型錄）；右 Info（開 InfoDialog：教學／系學會／關於）、Cart、通知（下拉面板）三個 icon。Profile 與外部連結在 Footer
- * 手機（md 以下，2026-11-19）：不放站名，左 這一頁的標題（2026-11-21 從中間改靠左）、右 Info＋通知（通知只在「我的」，點了整頁推進 /notifications）；
+ * 手機（md 以下，2026-11-19）：不放站名，左 這一頁的標題（2026-11-21 從中間改靠左）、右 Info＋通知（五個分頁都有，訪客點進去寫「登入後查看通知」，2026-12-28 Bernard，原本只在「我的」；點了整頁推進 /notifications）；
  * 點進去的內頁（通知、「我的」的內頁）這一列只有左邊的返回箭頭，標題在頁面裡、箭頭下面一列靠左（各頁自己畫，2026-11-21）。
  * 五個分頁的頁面自己的標題與返回鈕手機上藏起來。空間／設備／清單在底部分頁列（BottomNav）
  */
@@ -16,6 +16,8 @@ import { useAuth } from '../../contexts/AuthContext'
 import { fetchMyNotifications, markAllNotificationsRead } from '../../services/notificationsService'
 import type { AppNotification as Notification } from '../../services/notificationsService'
 import InfoDialog, { INFO_TABS, type InfoTab } from '../common/InfoDialog'
+import InfoPage from '../common/InfoPage'
+import { useDetailPage } from '../common/DetailPage'
 import { useT } from '../../stores/langStore'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { usePopExit } from '../../hooks/useDialogExit'
@@ -34,6 +36,9 @@ export const ME_VIEWS: Record<string, [en: string, zh: string]> = {
   lang: ['Language', '語言'],
   links: ['Links', '其他連結']
 }
+
+// 上次抓到的通知：Header 每換一頁就重新掛載，沒這份的話粉點會等抓完才冒出來＝每次換頁閃一下。依學號分開，換帳號看不到上一個人的
+let notifCache: { studentId?: string; list: Notification[] } | null = null
 
 const Header: React.FC = () => {
   const t = useT()
@@ -54,20 +59,29 @@ const Header: React.FC = () => {
   const { isAuthenticated, currentUser } = useAuth()
   const [notificationMenuOpen, setNotificationMenuOpen] = React.useState(false)
   const panelExit = usePopExit() // 通知面板收起時縮回去
-  const [notifications, setNotifications] = React.useState<Notification[]>([])
-  const [infoTab, setInfoTab] = React.useState<InfoTab | null>(null) // null＝InfoDialog 關閉
+  const [notifications, setNotifications] = React.useState<Notification[]>(() =>
+    isAuthenticated && notifCache?.studentId === currentUser?.studentId ? notifCache?.list ?? [] : [])
+  const [infoTab, setInfoTab] = React.useState<InfoTab | null>(null) // null＝InfoDialog 關閉（桌機）
+  const infoPage = useDetailPage(undefined, 'info') // 手機：整頁推進來
 
   // 讀取通知（Supabase，7 天內；已讀狀態存資料庫）
   React.useEffect(() => {
     if (!isAuthenticated) {
+      notifCache = null
       setNotifications([])
       return
     }
 
     let mounted = true
+    const studentId = currentUser?.studentId
     const load = () => {
       fetchMyNotifications()
-        .then(list => { if (mounted) setNotifications(list) })
+        .then(list => {
+          if (!mounted) return
+          setNotifications(list)
+          // 在通知頁＝正在看（一打開就全部標已讀），返回時粉點不能再閃一下
+          notifCache = { studentId, list: onNotifPage ? list.map(n => ({ ...n, read: true })) : list }
+        })
         .catch(err => console.error('讀取通知失敗:', err))
     }
 
@@ -78,7 +92,7 @@ const Header: React.FC = () => {
       mounted = false
       window.removeEventListener('notificationUpdated', load)
     }
-  }, [isAuthenticated, currentUser])
+  }, [isAuthenticated, currentUser, onNotifPage])
 
   // 計算未讀數量
   const unreadCount = notifications.filter(n => !n.read).length
@@ -117,11 +131,11 @@ const Header: React.FC = () => {
 
   const cartCount = cartItemCount(cart, bundles)
 
-  // Info：開 InfoDialog（左分頁、右內容）
+  // Info：桌機開 InfoDialog（左分頁、右內容），手機整頁推進來（InfoPage）
   const infoBtn = (
     <button
       type="button"
-      onClick={() => setInfoTab('guide')}
+      onClick={e => isMobile ? infoPage.open('guide', e.currentTarget) : setInfoTab('guide')}
       className={`flex items-center text-white ${TAP} ${BTN}`}
       aria-label="Info"
     >
@@ -129,10 +143,11 @@ const Header: React.FC = () => {
     </button>
   )
 
-  // 手機：整頁推進通知頁，已經抓到的清單一起帶過去（滑進來時就有內容，不是空的頁面進來後字才出現）
+  // 手機：整頁推進通知頁，已經抓到的清單一起帶過去（滑進來時就有內容，不是空的頁面進來後字才出現）；
+  // from＝從哪一頁進來的，底部分頁列照樣亮那一格（BottomNav）
   const openNotifPage = (e: React.MouseEvent) => {
     e.preventDefault()
-    slidePage('push', () => navigate('/notifications', { state: { items: notifications } }))
+    slidePage('push', () => navigate('/notifications', { state: { items: notifications, from: pathname + search } }))
   }
 
   // 通知鈴鐺：桌機開下拉面板，手機進通知頁（NotificationsPage）
@@ -169,11 +184,10 @@ const Header: React.FC = () => {
           {isMobile ? (
             <div className="flex items-center justify-between gap-4">
               {/* 內頁（通知、「我的」的內頁）是整頁推進來的：這一列只有返回箭頭（標題在頁面裡、下面一列），右邊不放 icon */}
-              {subPage ? <BackButton slide /> : <h1 className="text-white text-md truncate min-w-0">{mobileTitle}</h1>}
-              {/* 通知鈴只在「我的」 */}
+              {subPage ? <BackButton slide /> : <h1 className="text-white text-md truncate min-w-0">{mobileTitle}{pathname === '/cart' && ` (${cartCount})`}</h1>}
               <div className="flex items-center gap-6">
                 {!subPage && infoBtn}
-                {onMe && !meView && bell}
+                {!subPage && bell}
               </div>
             </div>
           ) : (
@@ -215,8 +229,10 @@ const Header: React.FC = () => {
         </div>
       </header>
 
-      {/* Info lightbox：使用教學／系學會／關於 */}
-      <InfoDialog tabs={INFO_TABS} tab={infoTab} onTabChange={setInfoTab} onClose={() => setInfoTab(null)} />
+      {/* Info：使用教學／系學會／關於 */}
+      {isMobile
+        ? <InfoPage detail={infoPage} tabs={INFO_TABS} title={t('Info', '說明')} />
+        : <InfoDialog tabs={INFO_TABS} tab={infoTab} onTabChange={setInfoTab} onClose={() => setInfoTab(null)} />}
     </>
   )
 }

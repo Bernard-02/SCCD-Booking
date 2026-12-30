@@ -7,10 +7,11 @@
 
 import { BTN_OUTLINE } from '@/components/common/btn'
 import React from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import CloseButton from './CloseButton'
 import type { AppNotification } from '../../services/notificationsService'
 import { useT } from '../../stores/langStore'
+import { useAuth } from '../../contexts/AuthContext'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 // 2026/01/24 4:14PM
@@ -33,6 +34,7 @@ export const NotificationList: React.FC<{
 }> = ({ items, onSelect, onAction, zhOnly }) => {
   const t = useZh(zhOnly)
   const navigate = useNavigate()
+  const { isAuthenticated } = useAuth()
 
   // 依時間分四組，組名放在該組上方，每則只留日期時間：剛剛（3 天內）／3天前／一個星期前／更早
   const group = (ts: number) => {
@@ -66,7 +68,10 @@ export const NotificationList: React.FC<{
   if (items.length === 0) {
     return (
       <div className="px-4 py-8 text-center">
-        <p className="text-xs text-gray-light">{t('No new notifications', '目前沒有新通知')}</p>
+        {/* 訪客：整句是登入連結（同清單頁的「登入以開始租借」；2026-12-28 Bernard） */}
+        {isAuthenticated
+          ? <p className="text-xs text-gray-light">{t('No new notifications', '目前沒有新通知')}</p>
+          : <Link to="/" className="inline-flex items-center min-h-11 text-xs text-white font-bold hover:opacity-50">{t('Log in to see notifications', '登入後查看通知')}</Link>}
       </div>
     )
   }

@@ -35,6 +35,23 @@ export const maxStartDate = (role?: string): Date | undefined => {
   return d
 }
 
+/**
+ * 日曆要列到哪一天（2026-12-29 Bernard：大四以上借設備不限天數，日曆卻固定只有三個月）：
+ * 最晚起租日＋天數上限，但不超過學期最後一天（＝後台設定的下一個寒暑假前一天，租期不能跨過）；
+ * 不限天數又還沒設定寒暑假時先列六個月（含本月）
+ */
+export const lastBookableDay = (
+  maxStart: Date | undefined, maxDays: number, breaks: { start: Date; end: Date }[], now: Date = new Date()
+): Date => {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  const next = breaks.filter(b => b.end >= (maxStart ?? today)).sort((a, b) => +a.start - +b.start)[0]
+  const term = next
+    ? new Date(next.start.getFullYear(), next.start.getMonth(), next.start.getDate() - 1)
+    : new Date(today.getFullYear(), today.getMonth() + 6, 0)
+  const byDays = maxStart ? new Date(maxStart.getFullYear(), maxStart.getMonth(), maxStart.getDate() + maxDays) : term
+  return new Date(Math.max(+today, Math.min(+byDays, +term)))
+}
+
 // 公休時段（closed_dates.shift，supabase/rules-2026-11.sql）：公休集合裡，整天＝日期本身，只休一班＝'日期:noon'／'日期:evening'。
 // 整天同週末；只休一班當天仍算營業日，只拿掉那班的值班時段，只休晚班另外讓當天的 19:00 歸還順延
 export type ClosedShift = 'all' | 'noon' | 'evening'

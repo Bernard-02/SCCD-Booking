@@ -23,6 +23,7 @@ import {
   closedRun,
   type ClosedShift,
   maxStartDate,
+  lastBookableDay,
   slotClosed,
   shiftClosed,
   pendingDeadline,
@@ -510,5 +511,28 @@ describe('monthsTouched（訂單頁月份篩選）', () => {
     expect(monthsTouched('2026-11-28', '2026-12-03')).toEqual(['11', '12'])
     expect(monthsTouched('2026-12-28', '2027-01-03')).toEqual(['12', '1'])
     expect(monthsTouched('2026-01-01', '2027-06-01')).toHaveLength(12)
+  })
+})
+
+describe('lastBookableDay（日曆列到哪一天）', () => {
+  const now = new Date(2026, 11, 31, 15)
+  const maxStart = new Date(2027, 0, 30)
+  const winter = { start: new Date(2027, 1, 10), end: new Date(2027, 1, 21) }
+  const summer = { start: new Date(2027, 5, 21), end: new Date(2027, 8, 5) }
+  it('有天數上限＝最晚起租日＋天數；12/31 要列到三月', () => {
+    expect(lastBookableDay(maxStart, 30, [], now)).toEqual(new Date(2027, 2, 1))
+  })
+  it('不限天數＝學期最後一天（寒暑假前一天，順序不拘）', () => {
+    expect(lastBookableDay(maxStart, 36500, [summer, winter], now)).toEqual(new Date(2027, 1, 9))
+  })
+  it('有天數上限也不超過學期最後一天', () => {
+    expect(lastBookableDay(maxStart, 30, [winter], now)).toEqual(new Date(2027, 1, 9))
+  })
+  it('假期在最晚起租日之前就結束＝看下一個學期', () => {
+    const early = { start: new Date(2027, 0, 11), end: new Date(2027, 0, 24) }
+    expect(lastBookableDay(maxStart, 36500, [early, summer], now)).toEqual(new Date(2027, 5, 20))
+  })
+  it('不限天數、沒設定寒暑假＝含本月六個月', () => {
+    expect(lastBookableDay(maxStart, 36500, [], now)).toEqual(new Date(2027, 4, 31))
   })
 })
